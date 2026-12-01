@@ -60,6 +60,10 @@ try {
         sales_json(['error' => 'Método no permitido.'], 405);
     }
 
+    if ($_SESSION['role'] === 'cliente') {
+        sales_json(['error' => 'El panel de cliente es de solo lectura.'], 403);
+    }
+
     $csrfToken = (string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
     if (!isset($_SESSION['pos_csrf']) || !hash_equals((string) $_SESSION['pos_csrf'], $csrfToken)) {
         sales_json(['error' => 'La sesión expiró. Actualiza la página e inténtalo nuevamente.'], 403);

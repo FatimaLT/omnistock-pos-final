@@ -6,6 +6,10 @@ require_once __DIR__ . '/config/app_paths.php';
 require_once __DIR__ . '/config/payment.php';
 $currentUser = require_authenticated_user();
 $appBasePath = app_base_path();
+if ($currentUser['role'] === 'cliente') {
+    header('Location: ' . $appBasePath . '/views/cliente.php');
+    exit;
+}
 $transferDetails = transfer_payment_details();
 $transferDataPresent = $transferDetails['bank'] !== '' &&
     $transferDetails['clabe'] !== '' &&
@@ -65,6 +69,7 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
           <span>Mapa de sucursales</span>
         </a>
+        <a class="nav-item" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/views/cliente.php"><span>Panel Cliente</span></a>
       </nav>
       <div class="sidebar-bottom">
         <div class="sync-card">

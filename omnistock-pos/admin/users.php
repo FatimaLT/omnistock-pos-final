@@ -41,6 +41,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $name = trim((string) ($_POST['name'] ?? ''));
     $email = trim((string) ($_POST['email'] ?? ''));
     $password = (string) ($_POST['password'] ?? '');
+    $role = $_POST['role'] ?? 'vendedor';
 
     if (!hash_equals((string) $_SESSION['users_csrf'], $csrfToken)) {
         $errorMessage = 'La sesión expiró. Actualiza la página e inténtalo nuevamente.';
@@ -50,8 +51,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $errorMessage = 'Ingresa un correo válido de hasta 150 caracteres.';
     } elseif (strlen($password) < 12 || strlen($password) > 200) {
         $errorMessage = 'La contraseña debe tener entre 12 y 200 caracteres.';
+    } elseif (!is_string($role) || !in_array($role, ['vendedor', 'cliente'], true)) {
+        $errorMessage = 'Selecciona un rol válido.';
     } else {
-        $insertData = [$passwordColumn => password_hash($password, PASSWORD_DEFAULT), $roleColumn => 'vendedor'];
+        $insertData = [$passwordColumn => password_hash($password, PASSWORD_DEFAULT), $roleColumn => $role];
         if ($nameColumn !== null) {
             $insertData[$nameColumn] = $name;
         }
@@ -73,7 +76,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                  VALUES (' . implode(', ', $placeholders) . ')'
             );
             $insert->execute($insertData);
-            $successMessage = 'Cuenta de vendedor creada correctamente. Ya puede iniciar sesión.';
+            $successMessage = 'Cuenta de ' . $role . ' creada correctamente. Ya puede iniciar sesión.';
             $_SESSION['users_csrf'] = bin2hex(random_bytes(32));
         } catch (PDOException $exception) {
             if ($exception->getCode() === '23000') {
@@ -123,12 +126,12 @@ function users_escape(mixed $value): string
     .users-card > p { margin: 0 0 18px; color: #8797ac; font-size: 10px; line-height: 1.6; }
     .users-form { display: grid; gap: 13px; }
     .users-form label { display: grid; gap: 6px; color: #bac6d5; font-size: 10px; }
-    .users-form input { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; outline: 0; color: #e1eaf4; background: #0c1525; font-size: 11px; }
-    .users-form input:focus { border-color: rgba(6, 182, 212, .48); }
+    .users-form input, .users-form select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; outline: 0; color: #e1eaf4; background: #0c1525; font-size: 11px; }
+    .users-form input:focus, .users-form select:focus { border-color: rgba(6, 182, 212, .48); }
     .users-table { width: 100%; border-collapse: collapse; text-align: left; }
     .users-table th, .users-table td { padding: 11px 9px; border-bottom: 1px solid rgba(148, 163, 184, .08); color: #afbdce; font-size: 10px; overflow-wrap: anywhere; }
     .users-table th { color: #74849a; font-size: 8px; letter-spacing: .7px; }
-    .users-role { color: #9deaf5; }
+    .users-role span { display: inline-block; padding: 3px 8px; border-radius: 999px; background: rgba(6, 182, 212, .12); color: #9deaf5; }
     .users-alert { margin-bottom: 15px; padding: 11px; border: 1px solid rgba(248, 113, 113, .2); border-radius: 7px; color: #fca5a5; font-size: 10px; }
     .users-alert.success { border-color: rgba(52, 211, 153, .2); color: #a7e8ce; }
     @media (max-width: 760px) { .users-grid { grid-template-columns: 1fr; } }
@@ -156,19 +159,20 @@ function users_escape(mixed $value): string
     <main class="admin-main">
       <header class="admin-topbar"><div><span>Administración</span><b>/</b><strong>Usuarios</strong></div><div class="theme-header-actions"><a href="../index.php" class="view-pos-link">Abrir POS <span>↗</span></a><?php require __DIR__ . '/../components/atoms/theme-toggle.php'; ?></div></header>
       <div class="admin-content">
-        <section class="admin-heading"><div><p class="eyebrow">EQUIPO</p><h1>Usuarios</h1><p>Crea cuentas de vendedor para operar la caja y recibir avisos de almacén.</p></div></section>
+        <section class="admin-heading"><div><p class="eyebrow">EQUIPO</p><h1>Usuarios</h1><p>Crea cuentas de vendedor o cliente.</p></div></section>
         <?php if ($errorMessage !== ''): ?><div class="users-alert" role="alert"><?= users_escape($errorMessage) ?></div><?php endif; ?>
         <?php if ($successMessage !== ''): ?><div class="users-alert success" role="status"><?= users_escape($successMessage) ?></div><?php endif; ?>
         <div class="users-grid">
           <section class="users-card">
-            <h2>Crear perfil de vendedor</h2>
-            <p>La contraseña se guarda con `password_hash()`. El vendedor inicia sesión con su correo.</p>
+            <h2>Crear perfil</h2>
+            <p>La contraseña se guarda con `password_hash()`.</p>
             <form class="users-form" method="post">
               <input type="hidden" name="csrf_token" value="<?= users_escape($_SESSION['users_csrf']) ?>">
               <label>Nombre del vendedor<input name="name" maxlength="80" autocomplete="name" required></label>
               <?php if ($emailColumn !== null): ?><label>Correo electrónico<input name="email" type="email" maxlength="150" autocomplete="email" required></label><?php endif; ?>
               <label>Contraseña (mínimo 12 caracteres)<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password" required></label>
-              <button class="primary-button" type="submit">Crear vendedor</button>
+              <label>Rol<select name="role"><option value="vendedor">Vendedor</option><option value="cliente">Cliente</option></select></label>
+              <button class="primary-button" type="submit">Crear cuenta</button>
             </form>
           </section>
           <section class="users-card">
@@ -177,7 +181,7 @@ function users_escape(mixed $value): string
             <div class="products-table-wrap"><table class="users-table">
               <thead><tr><th>NOMBRE / CORREO</th><?php if ($emailColumn !== null && $emailColumn !== $nameColumn): ?><th>CORREO</th><?php endif; ?><th>ROL</th></tr></thead>
               <tbody><?php foreach ($users as $account): ?>
-                <tr><td><?= users_escape($account['display_name'] ?? '') ?></td><?php if ($emailColumn !== null && $emailColumn !== $nameColumn): ?><td><?= users_escape($account['email'] ?? '') ?></td><?php endif; ?><td class="users-role"><?= users_escape(ucfirst((string) $account['user_role'])) ?></td></tr>
+                <tr><td><?= users_escape($account['display_name'] ?? '') ?></td><?php if ($emailColumn !== null && $emailColumn !== $nameColumn): ?><td><?= users_escape($account['email'] ?? '') ?></td><?php endif; ?><td class="users-role"><span><?= users_escape(ucfirst((string) $account['user_role'])) ?></span></td></tr>
               <?php endforeach; ?></tbody>
             </table></div>
           </section>

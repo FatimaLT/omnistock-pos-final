@@ -52,3 +52,14 @@ function require_admin_user(): array
 
     return $user;
 }
+
+function require_roles_user(array $roles): array
+{
+    $user = require_authenticated_user();
+    if (!in_array($user['role'], $roles, true)) {
+        http_response_code(403);
+        exit('Acceso denegado.');
+    }
+
+    return $user;
+}

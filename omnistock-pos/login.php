@@ -9,7 +9,12 @@ start_user_session();
 $appBasePath = app_base_path();
 
 if (isset($_SESSION['user_id'], $_SESSION['role'])) {
-    header('Location: ' . $appBasePath . ($_SESSION['role'] === 'admin' ? '/admin/' : '/views/productos.php'));
+    $destination = match ($_SESSION['role']) {
+        'admin' => '/admin/',
+        'cliente' => '/views/cliente.php',
+        default => '/views/productos.php',
+    };
+    header('Location: ' . $appBasePath . $destination);
     exit;
 }
 
@@ -34,6 +39,13 @@ $demoAccounts = [
         'password' => '',
         'username_env' => 'OMNISTOCK_PUBLIC_DEMO_SELLER_USERNAME',
         'password_env' => 'OMNISTOCK_PUBLIC_DEMO_SELLER_PASSWORD',
+    ],
+    [
+        'role' => 'Cliente de prueba',
+        'username' => '',
+        'password' => '',
+        'username_env' => 'OMNISTOCK_PUBLIC_DEMO_CLIENTE_USERNAME',
+        'password_env' => 'OMNISTOCK_PUBLIC_DEMO_CLIENTE_PASSWORD',
     ],
 ];
 
@@ -115,7 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (
                 $user !== false &&
-                in_array($user['account_role'], ['vendedor', 'admin'], true) &&
+                in_array($user['account_role'], ['vendedor', 'admin', 'cliente'], true) &&
                 password_verify($password, $user['account_hash'])
             ) {
                 session_regenerate_id(true);
@@ -124,7 +136,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['role'] = (string) $user['account_role'];
                 unset($_SESSION['login_csrf']);
 
-                header('Location: ' . $appBasePath . ($user['account_role'] === 'admin' ? '/admin/' : '/views/productos.php'));
+                $destination = match ($user['account_role']) {
+                    'admin' => '/admin/',
+                    'cliente' => '/views/cliente.php',
+                    default => '/views/productos.php',
+                };
+                header('Location: ' . $appBasePath . $destination);
                 exit;
             }
 

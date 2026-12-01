@@ -120,6 +120,12 @@ function omni_seed_configured_users(PDO $pdo): void
                 'name' => 'Cajero de demostración',
                 'role' => 'vendedor',
             ],
+            [
+                'username_env' => 'OMNISTOCK_PUBLIC_DEMO_CLIENTE_USERNAME',
+                'password_env' => 'OMNISTOCK_PUBLIC_DEMO_CLIENTE_PASSWORD',
+                'name' => 'Cliente de demostración',
+                'role' => 'cliente',
+            ],
         ];
 
         foreach ($demoUsers as $demoUser) {

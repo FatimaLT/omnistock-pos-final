@@ -9,7 +9,11 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/auth.php';
 
-require_authenticated_user();
+$user = require_authenticated_user();
+if ($user['role'] === 'cliente') {
+  http_response_code(403);
+  exit('Acceso denegado.');
+}
 
 $pdo = database_connection();
 $format = $_GET['format'] ?? 'pdf';

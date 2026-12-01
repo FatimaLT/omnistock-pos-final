@@ -18,6 +18,10 @@ function warehouse_messages_json(array $payload, int $status = 200): void
     exit;
 }
 
+if ($role === 'cliente') {
+    warehouse_messages_json(['error' => 'Acceso denegado.'], 403);
+}
+
 function warehouse_messages_unread_count(PDO $pdo, string $role, int $userId): int
 {
     $query = $pdo->prepare(
