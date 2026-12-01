@@ -398,6 +398,46 @@ function initialize_database_schema(PDO $pdo): void
             $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (6)');
         }
 
+        $clientRoleMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 7');
+        $clientRoleMigration->execute();
+        if ($clientRoleMigration->fetchColumn() === false) {
+            $roleColumn = $pdo->prepare(
+                'SELECT c.COLUMN_TYPE, c.IS_NULLABLE, c.COLUMN_DEFAULT, c.COLLATION_NAME,
+                        c.COLUMN_COMMENT, c.EXTRA, t.TABLE_COLLATION
+                 FROM information_schema.COLUMNS AS c
+                 INNER JOIN information_schema.TABLES AS t
+                     ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
+                 WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = :table_name
+                     AND c.COLUMN_NAME = :column_name'
+            );
+            $roleColumn->execute(['table_name' => 'usuarios', 'column_name' => 'tipo_usuario']);
+            $roleDefinition = $roleColumn->fetch(PDO::FETCH_ASSOC);
+            if ($roleDefinition === false) {
+                throw new RuntimeException('No se encontró usuarios.tipo_usuario para la migración del rol cliente.');
+            }
+
+            $columnType = (string) $roleDefinition['COLUMN_TYPE'];
+            if (!preg_match("/(?:^(?i:enum)\\(|,)\\s*'cliente'\\s*(?:,|\\))/", $columnType)) {
+                $default = $roleDefinition['COLUMN_DEFAULT'];
+                if (
+                    !preg_match("/^(?i:enum)\\(\\s*'vendedor'\\s*,\\s*'admin'\\s*\\)$/", $columnType) ||
+                    $roleDefinition['IS_NULLABLE'] !== 'NO' ||
+                    !in_array($default, ['vendedor', "'vendedor'"], true) ||
+                    $roleDefinition['COLLATION_NAME'] !== $roleDefinition['TABLE_COLLATION'] ||
+                    $roleDefinition['COLUMN_COMMENT'] !== '' ||
+                    $roleDefinition['EXTRA'] !== ''
+                ) {
+                    throw new RuntimeException('La definición de usuarios.tipo_usuario no permite una migración segura del rol cliente.');
+                }
+
+                $pdo->exec(
+                    "ALTER TABLE usuarios MODIFY COLUMN tipo_usuario ENUM('vendedor','admin','cliente') NOT NULL DEFAULT 'vendedor'"
+                );
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (7)');
+        }
+
         omni_seed_configured_users($pdo);
         $initialized = true;
     } finally {

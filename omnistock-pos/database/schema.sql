@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     nombre_usuario VARCHAR(80) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
-    tipo_usuario ENUM('vendedor', 'admin') NOT NULL DEFAULT 'vendedor',
+    tipo_usuario ENUM('vendedor', 'admin', 'cliente') NOT NULL DEFAULT 'vendedor',
     creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uq_usuarios_nombre_usuario (nombre_usuario)
