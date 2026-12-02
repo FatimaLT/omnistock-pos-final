@@ -1,4 +1,5 @@
 RewriteEngine On
 RewriteRule (^|/)\. - [F,L]
+RewriteRule ^(?:config|backups)(?:/|$) - [F,L]
 RewriteRule ^resenas/?$ resenas.php [L,QSA]
 RewriteRule ^mapa-sucursales/?$ mapa-sucursales.php [L,QSA]

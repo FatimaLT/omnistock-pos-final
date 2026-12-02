@@ -3,7 +3,7 @@
     <span><strong>¿Cómo fue tu visita?</strong><small>Opinión rápida · opcional</small></span>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
   </summary>
-  <form id="pos-satisfaction-form" class="pos-satisfaction-form" data-sale-id="<?= (int) $satisfactionSaleId ?>">
+  <form id="pos-satisfaction-form" class="pos-satisfaction-form" data-sale-id="<?= (int) $satisfactionSaleId ?>"<?= !empty($satisfactionServerPersisted) ? ' data-persist="server"' : '' ?>>
     <fieldset class="satisfaction-question">
       <legend>¿Encontraste todo lo que buscabas?</legend>
       <div class="satisfaction-choices">

@@ -55,4 +55,9 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Automated PHP checks failed.'
 }
 
+& $node (Join-Path $projectRoot 'tests\storefront-utils.test.js')
+if ($LASTEXITCODE -ne 0) {
+    throw 'Storefront utility checks failed.'
+}
+
 Write-Output "Validated $($phpFiles.Count) PHP files and $($jsFiles.Count) JavaScript files."

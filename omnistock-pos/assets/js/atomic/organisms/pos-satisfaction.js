@@ -2,6 +2,7 @@
   const form = document.querySelector('#pos-satisfaction-form');
   const feedback = document.querySelector('#pos-satisfaction-feedback');
   if (!form || !feedback) return;
+  if (form.dataset.persist === 'server') return;
 
   const storageKey = 'omnistock-satisfaction-responses';
   const saleId = Number(form.dataset.saleId);

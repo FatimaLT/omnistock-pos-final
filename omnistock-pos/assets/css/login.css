@@ -160,3 +160,5 @@
 [data-theme="light"] .demo-account { border-color: rgba(16, 28, 53, .12); background: rgba(255, 255, 255, .78); }
 [data-theme="light"] .demo-autofill { border-color: #4788ff; color: #fff; background: #4788ff; }
 [data-theme="light"] .demo-autofill:hover { border-color: #3478ed; background: #3478ed; }
+.login-store-cta { display:flex; min-height:44px; align-items:center; justify-content:center; gap:10px; margin:12px 0 0; border:1px solid #dbe5f1; border-radius:10px; color:#1f5ea8; background:#f7fbff; font-size:13px; font-weight:750; text-decoration:none; }
+.login-store-cta:hover { border-color:#a8c7ec; background:#eef6ff; }

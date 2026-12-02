@@ -5,7 +5,20 @@ require_once __DIR__ . '/checkout.php';
 
 function omni_table_columns(PDO $pdo, string $table): array
 {
-    $allowedTables = ['productos', 'usuarios', 'ventas', 'detalle_ventas', 'mensajes_almacen'];
+    $allowedTables = [
+        'productos',
+        'usuarios',
+        'ventas',
+        'detalle_ventas',
+        'mensajes_almacen',
+        'resenas',
+        'compra_usuarios',
+        'checkout_rate_limit_attempts',
+        'pedidos_clientes',
+        'pedido_detalle',
+        'notificaciones_cliente',
+        'encuestas_pedido',
+    ];
     if (!in_array($table, $allowedTables, true)) {
         throw new InvalidArgumentException('Tabla de migración no permitida.');
     }
@@ -34,6 +47,28 @@ function omni_table_exists(PDO $pdo, string $table): bool
     $statement->execute(['table_name' => $table, 'table_type' => 'BASE TABLE']);
 
     return $statement->fetchColumn() !== false;
+}
+
+function omni_table_indexes(PDO $pdo, string $table): array
+{
+    $statement = $pdo->prepare(
+        'SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name
+         ORDER BY INDEX_NAME, SEQ_IN_INDEX'
+    );
+    $statement->execute(['table_name' => $table]);
+    $indexes = [];
+    foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $name = (string) $row['INDEX_NAME'];
+        $indexes[$name] ??= [
+            'unique' => (int) $row['NON_UNIQUE'] === 0,
+            'columns' => [],
+        ];
+        $indexes[$name]['columns'][] = (string) $row['COLUMN_NAME'];
+    }
+
+    return $indexes;
 }
 
 function omni_seed_user(PDO $pdo, string $login, string $displayName, string $role, string $password, bool $resetExistingPassword = false): void
@@ -613,6 +648,368 @@ function initialize_database_schema(PDO $pdo): void
 
             $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (10)');
         }
+
+        $branchReviewsMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 11');
+        $branchReviewsMigration->execute();
+        if ($branchReviewsMigration->fetchColumn() === false) {
+            if (!omni_table_exists($pdo, 'resenas')) {
+                throw new RuntimeException('No se encontró la tabla resenas para habilitar reseñas por sucursal.');
+            }
+
+            omni_ensure_column($pdo, 'resenas', 'branch_id', 'BIGINT UNSIGNED NULL');
+            $branchColumn = $pdo->prepare(
+                'SELECT COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME = :column_name'
+            );
+            $branchColumn->execute(['table_name' => 'resenas', 'column_name' => 'branch_id']);
+            $branchDefinition = $branchColumn->fetch(PDO::FETCH_ASSOC);
+            $branchColumnType = is_array($branchDefinition)
+                ? preg_replace('/\([0-9]+\)/', '', strtolower((string) $branchDefinition['COLUMN_TYPE']))
+                : null;
+            if (
+                $branchDefinition === false ||
+                $branchColumnType !== 'bigint unsigned' ||
+                $branchDefinition['IS_NULLABLE'] !== 'YES'
+            ) {
+                throw new RuntimeException('resenas.branch_id debe ser BIGINT UNSIGNED NULL para conservar reseñas anteriores.');
+            }
+
+            $indexes = omni_table_indexes($pdo, 'resenas');
+            if (isset($indexes['idx_resenas_branch_fecha'])) {
+                if (
+                    $indexes['idx_resenas_branch_fecha']['unique'] ||
+                    $indexes['idx_resenas_branch_fecha']['columns'] !== ['branch_id', 'actualizada_en']
+                ) {
+                    throw new RuntimeException('El índice idx_resenas_branch_fecha existente tiene una definición incompatible.');
+                }
+            } else {
+                $pdo->exec('CREATE INDEX idx_resenas_branch_fecha ON resenas (branch_id, actualizada_en)');
+            }
+
+            $indexes = omni_table_indexes($pdo, 'resenas');
+            if (isset($indexes['uq_resenas_usuario_sucursal'])) {
+                if (
+                    !$indexes['uq_resenas_usuario_sucursal']['unique'] ||
+                    $indexes['uq_resenas_usuario_sucursal']['columns'] !== ['usuario_id', 'branch_id']
+                ) {
+                    throw new RuntimeException('El índice uq_resenas_usuario_sucursal existente tiene una definición incompatible.');
+                }
+            } else {
+                $pdo->exec(
+                    'CREATE UNIQUE INDEX uq_resenas_usuario_sucursal
+                     ON resenas (usuario_id, branch_id)'
+                );
+            }
+
+            foreach (omni_table_indexes($pdo, 'resenas') as $indexName => $index) {
+                if (
+                    $indexName !== 'PRIMARY' &&
+                    $index['unique'] &&
+                    $index['columns'] === ['usuario_id']
+                ) {
+                    $pdo->exec('ALTER TABLE resenas DROP INDEX `' . str_replace('`', '``', $indexName) . '`');
+                }
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (11)');
+        }
+
+        $checkoutSafetyMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 12');
+        $checkoutSafetyMigration->execute();
+        if ($checkoutSafetyMigration->fetchColumn() === false) {
+            if (!omni_table_exists($pdo, 'compra_usuarios')) {
+                throw new RuntimeException('No se encontró compra_usuarios para proteger cuentas de checkout.');
+            }
+
+            omni_ensure_column($pdo, 'compra_usuarios', 'cleanup_protected', 'BOOLEAN NOT NULL DEFAULT TRUE');
+            omni_ensure_column($pdo, 'compra_usuarios', 'first_login_at', 'DATETIME NULL');
+            omni_ensure_column($pdo, 'compra_usuarios', 'deactivated_at', 'DATETIME NULL');
+            $cleanupColumns = $pdo->prepare(
+                'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
+                 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name'
+            );
+            $cleanupColumns->execute(['table_name' => 'compra_usuarios']);
+            $cleanupDefinitions = [];
+            foreach ($cleanupColumns->fetchAll(PDO::FETCH_ASSOC) as $column) {
+                $cleanupDefinitions[strtolower((string) $column['COLUMN_NAME'])] = $column;
+            }
+            if (
+                strtolower((string) ($cleanupDefinitions['cleanup_protected']['COLUMN_TYPE'] ?? '')) !== 'tinyint(1)' ||
+                ($cleanupDefinitions['cleanup_protected']['IS_NULLABLE'] ?? null) !== 'NO' ||
+                !in_array($cleanupDefinitions['cleanup_protected']['COLUMN_DEFAULT'] ?? null, [1, '1'], true) ||
+                strtolower((string) ($cleanupDefinitions['first_login_at']['COLUMN_TYPE'] ?? '')) !== 'datetime' ||
+                ($cleanupDefinitions['first_login_at']['IS_NULLABLE'] ?? null) !== 'YES' ||
+                strtolower((string) ($cleanupDefinitions['deactivated_at']['COLUMN_TYPE'] ?? '')) !== 'datetime' ||
+                ($cleanupDefinitions['deactivated_at']['IS_NULLABLE'] ?? null) !== 'YES'
+            ) {
+                throw new RuntimeException('Las columnas de protección de checkout tienen una definición incompatible.');
+            }
+
+            $cleanupIndex = omni_table_indexes($pdo, 'compra_usuarios');
+            if (isset($cleanupIndex['idx_compra_cleanup_candidates'])) {
+                if (
+                    $cleanupIndex['idx_compra_cleanup_candidates']['unique'] ||
+                    $cleanupIndex['idx_compra_cleanup_candidates']['columns'] !== [
+                        'cleanup_protected',
+                        'first_login_at',
+                        'deactivated_at',
+                    ]
+                ) {
+                    throw new RuntimeException('El índice idx_compra_cleanup_candidates tiene una definición incompatible.');
+                }
+            } else {
+                $pdo->exec(
+                    'CREATE INDEX idx_compra_cleanup_candidates
+                     ON compra_usuarios (cleanup_protected, first_login_at, deactivated_at)'
+                );
+            }
+
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS checkout_rate_limit_attempts (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    ip_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+                    attempted_at BIGINT UNSIGNED NOT NULL,
+                    PRIMARY KEY (id),
+                    KEY idx_checkout_rate_ip_time (ip_hash, attempted_at),
+                    KEY idx_checkout_rate_time (attempted_at)
+                ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+            );
+            $attemptColumns = omni_table_columns($pdo, 'checkout_rate_limit_attempts');
+            foreach (['id', 'ip_hash', 'attempted_at'] as $requiredColumn) {
+                if (!isset($attemptColumns[$requiredColumn])) {
+                    throw new RuntimeException('La tabla de límites del checkout tiene un esquema incompleto.');
+                }
+            }
+            $attemptIndexes = omni_table_indexes($pdo, 'checkout_rate_limit_attempts');
+            foreach ([
+                'idx_checkout_rate_ip_time' => ['ip_hash', 'attempted_at'],
+                'idx_checkout_rate_time' => ['attempted_at'],
+            ] as $indexName => $indexColumns) {
+                if (isset($attemptIndexes[$indexName])) {
+                    if (
+                        $attemptIndexes[$indexName]['unique'] ||
+                        $attemptIndexes[$indexName]['columns'] !== $indexColumns
+                    ) {
+                        throw new RuntimeException('Un índice del límite de checkout tiene una definición incompatible.');
+                    }
+                    continue;
+                }
+
+                $pdo->exec(
+                    'CREATE INDEX `' . $indexName . '` ON checkout_rate_limit_attempts (' .
+                    implode(', ', array_map(
+                        static fn(string $column): string => '`' . str_replace('`', '``', $column) . '`',
+                        $indexColumns
+                    )) . ')'
+                );
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (12)');
+        }
+
+        $clientOrdersMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 13');
+        $clientOrdersMigration->execute();
+        if ($clientOrdersMigration->fetchColumn() === false) {
+            $clientOrderTables = [
+                'pedidos_clientes' => [
+                    'sql' => "CREATE TABLE IF NOT EXISTS pedidos_clientes (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        usuario_id BIGINT UNSIGNED NOT NULL,
+                        folio VARCHAR(32) NOT NULL,
+                        estado ENUM('pendiente', 'entregado', 'cancelado') NOT NULL DEFAULT 'entregado',
+                        subtotal DECIMAL(12,2) NOT NULL,
+                        iva DECIMAL(12,2) NOT NULL,
+                        total DECIMAL(12,2) NOT NULL,
+                        nombre_cliente VARCHAR(160) NOT NULL,
+                        correo VARCHAR(190) NOT NULL,
+                        telefono VARCHAR(40) NOT NULL,
+                        direccion VARCHAR(500) NOT NULL,
+                        creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (id),
+                        UNIQUE KEY uq_pedidos_clientes_folio (folio),
+                        KEY idx_pedidos_clientes_usuario_fecha (usuario_id, creado_en)
+                    ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+                    'columns' => [
+                        'id',
+                        'usuario_id',
+                        'folio',
+                        'estado',
+                        'subtotal',
+                        'iva',
+                        'total',
+                        'nombre_cliente',
+                        'correo',
+                        'telefono',
+                        'direccion',
+                        'creado_en',
+                    ],
+                    'indexes' => [
+                        'uq_pedidos_clientes_folio' => [true, ['folio']],
+                        'idx_pedidos_clientes_usuario_fecha' => [false, ['usuario_id', 'creado_en']],
+                    ],
+                ],
+                'pedido_detalle' => [
+                    'sql' => 'CREATE TABLE IF NOT EXISTS pedido_detalle (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        pedido_id BIGINT UNSIGNED NOT NULL,
+                        producto_id VARCHAR(100) NOT NULL,
+                        nombre_producto VARCHAR(255) NOT NULL,
+                        precio_unitario DECIMAL(12,2) NOT NULL,
+                        cantidad INT UNSIGNED NOT NULL,
+                        subtotal DECIMAL(12,2) NOT NULL,
+                        PRIMARY KEY (id),
+                        KEY idx_pedido_detalle_pedido (pedido_id),
+                        KEY idx_pedido_detalle_producto (producto_id)
+                    ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+                    'columns' => [
+                        'id',
+                        'pedido_id',
+                        'producto_id',
+                        'nombre_producto',
+                        'precio_unitario',
+                        'cantidad',
+                        'subtotal',
+                    ],
+                    'indexes' => [
+                        'idx_pedido_detalle_pedido' => [false, ['pedido_id']],
+                        'idx_pedido_detalle_producto' => [false, ['producto_id']],
+                    ],
+                ],
+            ];
+
+            foreach ($clientOrderTables as $tableName => $definition) {
+                $pdo->exec($definition['sql']);
+                $columnsQuery = $pdo->prepare(
+                    'SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name'
+                );
+                $columnsQuery->execute(['table_name' => $tableName]);
+                $presentColumns = array_map(
+                    'strtolower',
+                    $columnsQuery->fetchAll(PDO::FETCH_COLUMN)
+                );
+                foreach ($definition['columns'] as $requiredColumn) {
+                    if (!in_array($requiredColumn, $presentColumns, true)) {
+                        throw new RuntimeException('El esquema existente de pedidos de clientes está incompleto.');
+                    }
+                }
+
+                $indexes = omni_table_indexes($pdo, $tableName);
+                foreach ($definition['indexes'] as $indexName => [$unique, $indexColumns]) {
+                    if (isset($indexes[$indexName])) {
+                        if (
+                            $indexes[$indexName]['unique'] !== $unique ||
+                            $indexes[$indexName]['columns'] !== $indexColumns
+                        ) {
+                            throw new RuntimeException('Un índice del esquema de pedidos de clientes es incompatible.');
+                        }
+                        continue;
+                    }
+
+                    $quotedColumns = implode(
+                        ', ',
+                        array_map(
+                            static fn(string $column): string => '`' . str_replace('`', '``', $column) . '`',
+                            $indexColumns
+                        )
+                    );
+                    $pdo->exec(
+                        'CREATE ' . ($unique ? 'UNIQUE ' : '') . 'INDEX `' . $indexName .
+                        '` ON `' . $tableName . '` (' . $quotedColumns . ')'
+                    );
+                }
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (13)');
+        }
+
+        $pickupMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 14');
+        $pickupMigration->execute();
+        if ($pickupMigration->fetchColumn() === false) {
+            omni_ensure_column($pdo, 'pedidos_clientes', 'pickup_branch_id', 'BIGINT UNSIGNED NULL');
+            omni_ensure_column($pdo, 'pedidos_clientes', 'pickup_code', 'VARCHAR(12) NULL');
+            omni_ensure_column($pdo, 'pedidos_clientes', 'pickup_status', "ENUM('pendiente','listo','recogido') NOT NULL DEFAULT 'pendiente'");
+            omni_ensure_column($pdo, 'pedidos_clientes', 'picked_up_at', 'DATETIME NULL');
+            omni_ensure_column($pdo, 'pedidos_clientes', 'notification_sent', 'TINYINT(1) NOT NULL DEFAULT 0');
+            omni_ensure_column($pdo, 'pedidos_clientes', 'survey_completed', 'TINYINT(1) NOT NULL DEFAULT 0');
+
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS notificaciones_cliente (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    usuario_id BIGINT UNSIGNED NOT NULL,
+                    pedido_id BIGINT UNSIGNED NOT NULL,
+                    titulo VARCHAR(160) NOT NULL,
+                    mensaje VARCHAR(500) NOT NULL,
+                    leida TINYINT(1) NOT NULL DEFAULT 0,
+                    creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id),
+                    KEY idx_notificaciones_cliente_usuario_fecha (usuario_id, creado_en),
+                    KEY idx_notificaciones_cliente_pedido (pedido_id)
+                ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+            );
+            $pickupBranchIndex = omni_table_indexes($pdo, 'pedidos_clientes');
+            if (!isset($pickupBranchIndex['idx_pedidos_clientes_pickup'])) {
+                $pdo->exec('CREATE INDEX idx_pedidos_clientes_pickup ON pedidos_clientes (pickup_branch_id)');
+            }
+            if (!isset($pickupBranchIndex['uq_pedidos_clientes_pickup_code'])) {
+                $pdo->exec('CREATE UNIQUE INDEX uq_pedidos_clientes_pickup_code ON pedidos_clientes (pickup_code)');
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (14)');
+        }
+
+        $paymentMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 15');
+        $paymentMigration->execute();
+        if ($paymentMigration->fetchColumn() === false) {
+            omni_ensure_column(
+                $pdo,
+                'pedidos_clientes',
+                'metodo_pago',
+                "ENUM('efectivo','tarjeta','transferencia') NOT NULL DEFAULT 'efectivo'"
+            );
+            omni_ensure_column(
+                $pdo,
+                'pedidos_clientes',
+                'estado_pago',
+                "ENUM('pendiente','pagado','en_verificacion','fallido') NOT NULL DEFAULT 'pendiente'"
+            );
+            omni_ensure_column($pdo, 'pedidos_clientes', 'referencia_pago', 'VARCHAR(64) NULL');
+            omni_ensure_column($pdo, 'pedidos_clientes', 'pagado_en', 'DATETIME NULL');
+
+            $paymentIndexes = omni_table_indexes($pdo, 'pedidos_clientes');
+            if (isset($paymentIndexes['uq_pedidos_clientes_referencia_pago'])) {
+                if (
+                    !$paymentIndexes['uq_pedidos_clientes_referencia_pago']['unique'] ||
+                    $paymentIndexes['uq_pedidos_clientes_referencia_pago']['columns'] !== ['referencia_pago']
+                ) {
+                    throw new RuntimeException('El índice de referencia de pago tiene una definición incompatible.');
+                }
+            } else {
+                $pdo->exec(
+                    'CREATE UNIQUE INDEX uq_pedidos_clientes_referencia_pago
+                     ON pedidos_clientes (referencia_pago)'
+                );
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (15)');
+        }
+
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS encuestas_pedido (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                pedido_id BIGINT UNSIGNED NOT NULL,
+                usuario_id BIGINT UNSIGNED NOT NULL,
+                productos_encontrados ENUM('si','parcial','no') NOT NULL,
+                opinion_precios ENUM('excelentes','buenos','altos') NOT NULL,
+                calificacion TINYINT UNSIGNED NOT NULL,
+                comentario VARCHAR(300) NOT NULL DEFAULT '',
+                creada_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_encuestas_pedido_pedido (pedido_id),
+                KEY idx_encuestas_pedido_usuario_fecha (usuario_id, creada_en)
+            ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        );
 
         omni_seed_configured_users($pdo);
         $initialized = true;

@@ -4,11 +4,18 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/config/auth.php';
 require_once __DIR__ . '/config/app_paths.php';
+require_once __DIR__ . '/config/checkout_cleanup.php';
 
 start_user_session();
 $appBasePath = app_base_path();
+$requestedNext = trim((string) ($_POST['next'] ?? $_GET['next'] ?? ''));
+$storeReturn = $requestedNext === 'tienda';
 
 if (isset($_SESSION['user_id'], $_SESSION['role'])) {
+    if ($storeReturn && $_SESSION['role'] === 'cliente') {
+        header('Location: ' . $appBasePath . '/tienda.php');
+        exit;
+    }
     $destination = match ($_SESSION['role']) {
         'admin' => '/admin/',
         'cliente' => '/views/cliente.php',
@@ -120,6 +127,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $quoteIdentifier($roleColumn) . ' AS account_role
                  FROM ' . $quoteIdentifier($tableName) . '
                  WHERE ' . $quoteIdentifier($usernameColumn) . ' = :username
+                   AND NOT EXISTS (
+                       SELECT 1 FROM compra_usuarios AS checkout_link
+                       WHERE checkout_link.usuario_id = ' . $quoteIdentifier($tableName) . '.' .
+                           $quoteIdentifier($idColumn) . ' AND checkout_link.deactivated_at IS NOT NULL
+                   )
                  LIMIT 1'
             );
             $statement->execute(['username' => $username]);
@@ -130,12 +142,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 in_array($user['account_role'], ['vendedor', 'admin', 'cliente'], true) &&
                 password_verify($password, $user['account_hash'])
             ) {
+                if (!checkout_record_linked_user_login($pdo, (int) $user['user_id'])) {
+                    $errorMessage = 'Usuario o contraseña incorrectos.';
+                } else {
                 session_regenerate_id(true);
                 $_SESSION['user_id'] = (int) $user['user_id'];
                 $_SESSION['username'] = (string) $user['account_name'];
                 $_SESSION['role'] = (string) $user['account_role'];
                 unset($_SESSION['login_csrf']);
 
+                if ($storeReturn && $user['account_role'] === 'cliente') {
+                    header('Location: ' . $appBasePath . '/tienda.php');
+                    exit;
+                }
                 $destination = match ($user['account_role']) {
                     'admin' => '/admin/',
                     'cliente' => '/views/cliente.php',
@@ -143,6 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 };
                 header('Location: ' . $appBasePath . $destination);
                 exit;
+                }
             }
 
             $errorMessage = 'Usuario o contraseña incorrectos.';
@@ -220,7 +240,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           </div>
         <?php endif; ?>
 
-        <form class="login-form" method="post" action="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/login.php">
+        <form class="login-form" method="post" action="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/login.php<?= $storeReturn ? '?next=tienda' : '' ?>">
+          <?php if ($storeReturn): ?><input type="hidden" name="next" value="tienda"><?php endif; ?>
           <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['login_csrf'], ENT_QUOTES, 'UTF-8') ?>">
           <label for="username">Usuario o correo electrónico</label>
           <div class="input-wrap">
@@ -237,6 +258,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           </div>
           <button class="login-submit" type="submit"><span>Iniciar sesión</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
         </form>
+        <a class="login-store-cta" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/tienda.php">
+          Explorar tienda en línea
+          <span aria-hidden="true">→</span>
+        </a>
 
         <?php if ($demoPublicEnabled): ?>
         <details class="demo-access-panel">

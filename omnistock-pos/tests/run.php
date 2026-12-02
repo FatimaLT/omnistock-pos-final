@@ -13,6 +13,9 @@ require_once __DIR__ . '/../config/env.php';
 require_once __DIR__ . '/../config/branch_store.php';
 require_once __DIR__ . '/../config/ai.php';
 require_once __DIR__ . '/../config/checkout.php';
+require_once __DIR__ . '/../config/checkout_rate_limit.php';
+require_once __DIR__ . '/../config/reviews.php';
+require_once __DIR__ . '/../config/client_orders.php';
 
 $withEnvironment = static function (array $values, callable $check): void {
     $previousValues = [];
@@ -116,6 +119,74 @@ $checks = [
             }
         });
     },
+    'defaults persistent checkout limits to three per IP per ten minutes' => static function () use ($withEnvironment): void {
+        $withEnvironment([
+            'CHECKOUT_RATE_LIMIT_PER_IP' => '',
+            'CHECKOUT_RATE_LIMIT_WINDOW_SECONDS' => '',
+            'CHECKOUT_RATE_LIMIT_HASH_KEY' => str_repeat('test-secret-', 3),
+        ], static function (): void {
+            $settings = checkout_rate_limit_settings();
+            if ($settings['per_ip'] !== 3 || $settings['window_seconds'] !== 600) {
+                throw new RuntimeException('Checkout IP limits should default to three per ten minutes.');
+            }
+        });
+    },
+    'enforces a sliding checkout session window and retry delay' => static function (): void {
+        $attempts = [];
+        for ($index = 0; $index < 3; $index++) {
+            $result = checkout_record_session_attempt($attempts, 1000);
+            if (!$result['allowed']) {
+                throw new RuntimeException('The first three session attempts should be accepted.');
+            }
+            $attempts = $result['attempts'];
+        }
+        $blocked = checkout_record_session_attempt($attempts, 1001);
+        $afterWindow = checkout_record_session_attempt($attempts, 1601);
+        if (
+            $blocked['allowed'] ||
+            $blocked['retry_after'] !== 599 ||
+            !$afterWindow['allowed']
+        ) {
+            throw new RuntimeException('Session attempts should expire by window and report their retry delay.');
+        }
+    },
+    'ignores client-supplied forwarding headers unless proxy trust is enabled' => static function () use ($withEnvironment): void {
+        $server = [
+            'REMOTE_ADDR' => '192.0.2.9',
+            'HTTP_X_FORWARDED_FOR' => '198.51.100.8, 203.0.113.7',
+        ];
+        $withEnvironment(['TRUST_PROXY' => '0'], static function () use ($server): void {
+            if (checkout_client_ip($server) !== '192.0.2.9') {
+                throw new RuntimeException('Forwarded headers must be ignored when the proxy is untrusted.');
+            }
+        });
+        $withEnvironment(['TRUST_PROXY' => '1'], static function () use ($server): void {
+            if (checkout_client_ip($server) !== '203.0.113.7') {
+                throw new RuntimeException('Trusted proxy chains should use the proxy-appended client address.');
+            }
+        });
+    },
+    'validates branch review rating, text length, and required branch' => static function (): void {
+        $valid = reviews_validate_submission(5, 'Una experiencia excelente', 2);
+        if ($valid !== ['rating' => 5, 'comment' => 'Una experiencia excelente', 'branch_id' => 2]) {
+            throw new RuntimeException('A valid branch review should be normalized.');
+        }
+
+        foreach ([
+            [0, 'Comentario suficientemente largo', 2],
+            [6, 'Comentario suficientemente largo', 2],
+            [4, 'corto', 2],
+            [4, str_repeat('á', 1001), 2],
+            [4, 'Comentario suficientemente largo', 0],
+        ] as [$rating, $comment, $branchId]) {
+            try {
+                reviews_validate_submission($rating, $comment, $branchId);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+            throw new RuntimeException('Invalid review submissions should be rejected.');
+        }
+    },
     'detects an available secure AI HTTP transport' => static function (): void {
         $streamsAvailable = filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)
             && extension_loaded('openssl');
@@ -178,10 +249,109 @@ $checks = [
             }
         });
     },
+    'defaults AI limits to two dollars and ten requests' => static function () use ($withEnvironment): void {
+        $withEnvironment([
+            'AI_MONTHLY_BUDGET_USD' => '',
+            'AI_MAX_REQUESTS_PER_USER_DAY' => '',
+        ], static function (): void {
+            $configuration = ai_configuration();
+            if (
+                $configuration['monthly_budget_usd'] !== 2.0 ||
+                $configuration['max_requests_per_user_day'] !== 10
+            ) {
+                throw new RuntimeException('AI limits must default to the project caps.');
+            }
+        });
+    },
+    'fails closed when any required AI configuration is incomplete' => static function () use ($withEnvironment): void {
+        $completeConfiguration = [
+            'FEATURE_AI' => '1',
+            'ANTHROPIC_API_KEY' => 'test-key',
+            'ANTHROPIC_MODEL' => 'test-model',
+            'AI_MONTHLY_BUDGET_USD' => '2',
+            'AI_MAX_REQUESTS_PER_USER_DAY' => '10',
+            'AI_INPUT_COST_PER_MTOK' => '1',
+            'AI_OUTPUT_COST_PER_MTOK' => '2',
+        ];
+        foreach ([
+            'ANTHROPIC_API_KEY',
+            'ANTHROPIC_MODEL',
+            'AI_INPUT_COST_PER_MTOK',
+            'AI_OUTPUT_COST_PER_MTOK',
+        ] as $missingSetting) {
+            $incompleteConfiguration = $completeConfiguration;
+            $incompleteConfiguration[$missingSetting] = '';
+            $withEnvironment($incompleteConfiguration, static function () use ($missingSetting): void {
+                if (ai_is_configured()) {
+                    throw new RuntimeException($missingSetting . ' must be required before enabling AI.');
+                }
+            });
+        }
+    },
+    'rejects AI limits above the application caps' => static function () use ($withEnvironment): void {
+        $completeConfiguration = [
+            'FEATURE_AI' => '1',
+            'ANTHROPIC_API_KEY' => 'test-key',
+            'ANTHROPIC_MODEL' => 'test-model',
+            'AI_MONTHLY_BUDGET_USD' => '2.01',
+            'AI_MAX_REQUESTS_PER_USER_DAY' => '10',
+            'AI_INPUT_COST_PER_MTOK' => '1',
+            'AI_OUTPUT_COST_PER_MTOK' => '2',
+        ];
+        $withEnvironment($completeConfiguration, static function (): void {
+            if (ai_is_configured()) {
+                throw new RuntimeException('The application budget must not exceed two dollars.');
+            }
+        });
+
+        $completeConfiguration['AI_MONTHLY_BUDGET_USD'] = '2';
+        $completeConfiguration['AI_MAX_REQUESTS_PER_USER_DAY'] = '11';
+        $withEnvironment($completeConfiguration, static function (): void {
+            if (ai_is_configured()) {
+                throw new RuntimeException('The daily request limit must not exceed ten.');
+            }
+        });
+    },
+    'requires positive configured AI token rates' => static function () use ($withEnvironment): void {
+        $configuration = [
+            'FEATURE_AI' => '1',
+            'ANTHROPIC_API_KEY' => 'test-key',
+            'ANTHROPIC_MODEL' => 'test-model',
+            'AI_MONTHLY_BUDGET_USD' => '2',
+            'AI_MAX_REQUESTS_PER_USER_DAY' => '10',
+            'AI_INPUT_COST_PER_MTOK' => '1',
+            'AI_OUTPUT_COST_PER_MTOK' => '2',
+        ];
+        foreach (['AI_INPUT_COST_PER_MTOK', 'AI_OUTPUT_COST_PER_MTOK'] as $setting) {
+            $configuration[$setting] = '0';
+            $withEnvironment($configuration, static function () use ($setting): void {
+                if (ai_is_configured()) {
+                    throw new RuntimeException($setting . ' must be positive to enforce budget tracking.');
+                }
+            });
+            $configuration[$setting] = $setting === 'AI_INPUT_COST_PER_MTOK' ? '1' : '2';
+        }
+    },
     'estimates AI usage cost from configured token rates' => static function (): void {
         $estimated = ai_estimate_cost(1_000_000, 500_000, 2.0, 4.0);
         if ($estimated !== 4.0) {
             throw new RuntimeException('Token costs should use the configured per-million rates.');
+        }
+    },
+    'rounds AI cost estimates upward to the usage table precision' => static function (): void {
+        if (ai_estimate_cost(1, 0, 0.1, 0.0) !== 0.000001) {
+            throw new RuntimeException('AI cost estimates must not round down below the stored precision.');
+        }
+    },
+    'reserves a conservative maximum request cost before calling AI' => static function (): void {
+        $reservedCost = ai_maximum_request_cost(100, AI_MAX_OUTPUT_TOKENS, 100.0, 200.0);
+        if (
+            $reservedCost !== 0.1724 ||
+            !ai_budget_can_reserve(1.75, 0.25, 2.0) ||
+            ai_budget_can_reserve(1.750001, 0.25, 2.0) ||
+            ai_budget_can_reserve(2.0, 0.0, 2.0)
+        ) {
+            throw new RuntimeException('AI must reserve the full possible request cost without exceeding the monthly cap.');
         }
     },
     'blocks AI requests at the mocked monthly budget' => static function (): void {
@@ -208,8 +378,11 @@ $checks = [
             throw new RuntimeException('The daily request boundary should block at the configured limit.');
         }
     },
-    'sanitizes AI response text before returning it' => static function (): void {
-        if (ai_sanitize_response(" <b>Resumen</b>\n") !== 'Resumen') {
+    'sanitizes and bounds AI response text before returning it' => static function (): void {
+        if (
+            ai_sanitize_response(" <b>Resumen</b>\x01\n") !== 'Resumen' ||
+            mb_strlen(ai_sanitize_response(str_repeat('a', 5001)), 'UTF-8') !== 5000
+        ) {
             throw new RuntimeException('AI response markup should be removed before display.');
         }
     },
@@ -248,6 +421,17 @@ $checks = [
         }
 
         throw new RuntimeException('Coordinates outside geographic bounds must be rejected.');
+    },
+    'normalizes branch whitespace without stripping accents' => static function (): void {
+        $branch = branch_store_validate([
+            'name' => '  Sucursal   Café ',
+            'address' => " Av.\t  Niño 12 ",
+            'latitude' => '19.4326',
+            'longitude' => '-99.1332',
+        ]);
+        if ($branch['name'] !== 'Sucursal Café' || $branch['address'] !== 'Av. Niño 12') {
+            throw new RuntimeException('Branch names and addresses should trim and collapse whitespace.');
+        }
     },
     'disables public demo access in production' => static function () use ($withEnvironment): void {
         $withEnvironment([
@@ -352,6 +536,136 @@ $checks = [
     'rounds replenishment quantity up for fractional stock gaps' => static function (): void {
         if (critical_stock_replenishment_quantity(2.1, 5) !== 3) {
             throw new RuntimeException('A fractional stock gap should request enough whole units to reach the minimum.');
+        }
+    },
+    'normalizes duplicate client order items and caps total quantity' => static function (): void {
+        $items = client_order_validate_items([
+            ['id' => 12, 'quantity' => 2],
+            ['id' => '12', 'quantity' => 3],
+            ['id' => 'sku-2', 'quantity' => '1'],
+        ]);
+        if ($items !== ['12' => 5, 'sku-2' => 1]) {
+            throw new RuntimeException('Duplicate product IDs should be combined before inventory checks.');
+        }
+    },
+    'rejects malformed or excessive client order quantities' => static function (): void {
+        foreach ([
+            [['id' => '1', 'quantity' => 0]],
+            [['id' => '1', 'quantity' => 101]],
+            [['id' => '1', 'quantity' => 1.5]],
+            [['id' => '1', 'quantity' => '01']],
+            [['id' => '1', 'quantity' => 60], ['id' => '1', 'quantity' => 41]],
+        ] as $invalidItems) {
+            try {
+                client_order_validate_items($invalidItems);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+
+            throw new RuntimeException('Invalid, fractional, or combined quantities must be rejected.');
+        }
+    },
+    'validates client order contact and delivery address' => static function (): void {
+        $contact = client_order_validate_contact([
+            'name' => 'Cliente Demo',
+            'email' => 'cliente@example.test',
+            'phone' => '+52 55 1234 5678',
+            'address' => 'Calle Uno 123, Centro',
+        ]);
+        if ($contact['name'] !== 'Cliente Demo' || $contact['email'] !== 'cliente@example.test') {
+            throw new RuntimeException('Valid contact data should be normalized and preserved.');
+        }
+
+        try {
+            client_order_validate_contact([
+                'name' => 'Cliente',
+                'email' => 'not-an-email',
+                'phone' => '5551234567',
+                'address' => 'Calle Uno 123',
+            ]);
+        } catch (InvalidArgumentException) {
+            return;
+        }
+
+        throw new RuntimeException('Invalid email addresses must be rejected.');
+    },
+    'calculates server-side client order totals in cents' => static function (): void {
+        $totals = client_order_totals(10004);
+        if (
+            $totals !== [
+                'subtotal_cents' => 10004,
+                'tax_cents' => 1601,
+                'total_cents' => 11605,
+            ] ||
+            client_order_money(11605) !== '116.05'
+        ) {
+            throw new RuntimeException('Client order tax and totals must use cent precision and POS rounding.');
+        }
+    },
+    'assigns explicit non-real payment states for each store payment method' => static function (): void {
+        if (
+            client_order_payment_method('efectivo') !== 'efectivo' ||
+            client_order_payment_status('efectivo') !== 'pendiente' ||
+            client_order_payment_status('tarjeta') !== 'pagado' ||
+            client_order_payment_status('transferencia') !== 'en_verificacion' ||
+            client_order_payment_method(null) !== 'efectivo'
+        ) {
+            throw new RuntimeException('Store payment methods must map to their explicit payment states.');
+        }
+
+        foreach (['card', 'paypal', '', 12] as $invalidMethod) {
+            try {
+                client_order_payment_method($invalidMethod);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+            throw new RuntimeException('Unsupported store payment methods must be rejected.');
+        }
+    },
+    'recommends only available catalog products from purchased categories' => static function (): void {
+        $context = [
+            'preferred_categories' => ['Cuidado personal'],
+            'candidates' => [
+                ['id' => 'p1', 'category' => 'Cuidado personal'],
+                ['id' => 'p2', 'category' => 'Alimentos'],
+                ['id' => 'p3', 'category' => 'Cuidado personal'],
+            ],
+        ];
+        $recommendations = ai_local_client_recommendations($context);
+        if (
+            array_column($recommendations, 'id') !== ['p1', 'p3'] ||
+            ai_local_client_recommendations(['preferred_categories' => [], 'candidates' => []]) !== []
+        ) {
+            throw new RuntimeException('Local recommendations must use only eligible catalog candidates.');
+        }
+    },
+    'filters AI recommendations to known candidate IDs and sanitizes reasons' => static function (): void {
+        $context = [
+            'candidates' => [
+                ['id' => 'p1'],
+                ['id' => 'p2'],
+                ['id' => 'p3'],
+                ['id' => 'p4'],
+                ['id' => 'p5'],
+            ],
+        ];
+        $response = json_encode([
+            'recommendations' => [
+                ['id' => 'missing', 'reason' => 'Not in catalog'],
+                ['id' => 'p1', 'reason' => '<b>Combina</b> con tu compra'],
+                ['id' => 'p1', 'reason' => 'Duplicado'],
+                ['id' => 'p2', 'reason' => 'Otra opción'],
+                ['id' => 'p3', 'reason' => 'Tercera opción'],
+                ['id' => 'p4', 'reason' => 'Cuarta opción'],
+                ['id' => 'p5', 'reason' => 'No excede cuatro'],
+            ],
+        ], JSON_THROW_ON_ERROR);
+        $recommendations = ai_parse_client_recommendations($response, $context);
+        if (
+            array_column($recommendations, 'id') !== ['p1', 'p2', 'p3', 'p4'] ||
+            $recommendations[0]['reason'] !== 'Combina con tu compra'
+        ) {
+            throw new RuntimeException('AI suggestions must be limited to valid products and safe reasons.');
         }
     },
 ];

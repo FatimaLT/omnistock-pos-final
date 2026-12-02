@@ -54,11 +54,11 @@ omnistock-pos/
 | `admin/reports.php` | Reportes y respaldo |
 | `admin/messages.php`, `admin/users.php` | Mensajería y administración de usuarios |
 | `admin/sucursal-resumen.php` | Indicadores, resumen heurístico y configuración de tasas |
-| `resenas.php` | Reseñas registradas en base de datos y opiniones locales del dispositivo |
-| `mapa-sucursales.php` | Mapa y direcciones configuradas en `config/branches.php` |
+| `resenas.php` | Reseñas por sucursal, reseñas históricas generales y opiniones locales del dispositivo |
+| `mapa-sucursales.php` | Mapa, direcciones activas y tarjeta de reseñas recientes por sucursal |
 | `ticket.php?id={id}` | Comprobante autorizado para el vendedor de la venta o un administrador |
 | `api/products.php`, `api/sales.php` | Catálogo, historial del día y registro transaccional de ventas |
-| `api/reviews.php` | Consulta y publicación de reseñas con sesión y token CSRF |
+| `api/reviews.php` | Consulta por `branch_id` (con promedio y conteo), compatibilidad con reseñas generales y publicación con sesión/token CSRF |
 | `api/branch-summary.php` | Métricas del resumen, solo para administración |
 | `api/exchange-rates.php` | Consulta de tasas y actualización administrativa |
 | `api/warehouse-messages.php`, `api/stock-alerts.php` | Mensajes internos y alertas de inventario |
@@ -72,9 +72,13 @@ Las rutas amigables `/resenas` y `/mapa-sucursales` requieren Apache con `mod_re
 3. La venta, sus detalles y el descuento de inventario se escriben en una transacción InnoDB, bloqueando las filas de producto.
 4. Solo después de que el servidor confirma la venta se abre `ticket.php`; la encuesta se muestra en ese comprobante.
 
+### Reseñas por sucursal
+
+`GET api/reviews.php?branch_id={id}` devuelve solo reseñas de una sucursal activa y un resumen con promedio y conteo. Sin `branch_id`, conserva la consulta de reseñas históricas generales (`branch_id IS NULL`). El `POST` requiere sesión, token CSRF, sucursal activa, calificación de 1–5 y comentario de 10–1000 caracteres; cada cuenta puede actualizar su reseña por sucursal sin crear duplicados. El mapa muestra el promedio, conteo y hasta tres comentarios recientes, con un enlace al formulario autenticado y preseleccionado para esa sucursal.
+
 ## 4. Base de datos y configuración
 
-`config/env.php` carga las variables de `.env` si están definidas. Las variables del servidor tienen precedencia sobre el archivo. La inicialización del esquema aplica las versiones 1–4 (usuarios/ventas/mensajería, catálogo, reseñas y tasas de cambio) al conectarse a la base.
+`config/env.php` carga las variables de `.env` si están definidas. Las variables del servidor tienen precedencia sobre el archivo. La inicialización ejecuta las migraciones al conectarse a la base; v11 agrega la relación nullable de reseñas por sucursal y v12 agrega el rate limit persistente y protecciones de cuentas demo. La versión 6 es una acción opcional de restablecimiento inicial de contraseñas y solo se registra cuando se solicita explícitamente mediante su bandera; su ausencia no bloquea la inicialización.
 
 Variables principales:
 
@@ -139,6 +143,10 @@ El archivo `demo_session.php` está deshabilitado salvo configuración explícit
 
 - **Tarjeta:** simulación de interfaz con PIN numérico de cuatro dígitos y espera; no hay pasarela, autorización bancaria ni almacenamiento del PIN.
 - **Transferencia:** registra el método y la referencia después de la confirmación manual en interfaz; no acredita el pago.
+- **Tienda en línea:** `tienda.php` permite explorar el catálogo como invitado; comprar, ver pedidos y enviar encuestas requiere una sesión de cliente. Los pedidos usan precio y stock leídos en el servidor.
+- **Pago de pedidos:** el efectivo queda pendiente; la tarjeta demo registra `pagado` sin cargo real; la transferencia registra una referencia por pedido y queda `en_verificacion`. No se guarda ni envía el PIN, y el depósito nunca se acredita automáticamente.
+- **Recomendaciones:** la acción `client_offers` usa solo el historial del usuario actual y productos disponibles. Reutiliza el presupuesto/límite de IA existente cuando está configurada; de lo contrario, usa una selección local por categoría. No crea precios rebajados ni descuentos ficticios.
+- **Migraciones de tienda:** v13 agrega pedidos, v14 agrega recogida/notificaciones/encuesta y v15 agrega los estados y referencia de pago. Son aditivas y se ejecutan con la inicialización de la aplicación.
 - **Divisas:** tasas configurables/de demostración, no cotización en tiempo real; no intervienen en el cobro.
 - **Resumen de sucursales:** análisis local basado en reglas, no una conexión a un modelo de IA. Las ventas no están desglosadas por sucursal si no se asignan explícitamente.
 - **Encuesta del ticket:** las respuestas de satisfacción se guardan en `localStorage` del navegador y se muestran en la página de reseñas de ese mismo dispositivo/navegador; no se sincronizan entre equipos. Las reseñas publicadas desde el formulario de la página sí usan la API y la base de datos.
