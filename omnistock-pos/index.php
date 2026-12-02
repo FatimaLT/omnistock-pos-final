@@ -37,10 +37,11 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
   <link rel="stylesheet" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/css/app.css">
   <link rel="stylesheet" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/css/advanced-features.css">
   <link rel="stylesheet" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/css/theme-toggle.css">
+  <link rel="stylesheet" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/css/premium.css">
 </head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar">
+<body class="omni-premium-pos">
+  <div class="app-shell omni-premium-shell">
+    <aside class="sidebar omni-premium-sidebar">
       <a class="brand" href="#" aria-label="OmniStock inicio">
         <span class="brand-mark">O</span>
         <span class="brand-name">omni<span>stock</span><small>POS ENGINE</small></span>
@@ -85,7 +86,7 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
       </div>
     </aside>
 
-    <main class="workspace">
+    <main class="workspace omni-premium-workspace">
       <?php if (($_GET['access_denied'] ?? '') === 'reports'): ?>
         <div class="access-denied-notice" role="alert">Acceso denegado: los reportes están disponibles únicamente para administradores.</div>
       <?php endif; ?>
@@ -106,8 +107,8 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
         </div>
       </header>
 
-      <div class="pos-layout">
-        <section class="catalog" aria-labelledby="catalog-title">
+      <div class="pos-layout omni-premium-layout">
+        <section class="catalog omni-premium-catalog" aria-labelledby="catalog-title">
           <div class="page-heading">
             <div>
               <p class="eyebrow">VENTA RÁPIDA</p>
@@ -120,11 +121,11 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
             </div>
           </div>
 
-          <div class="catalog-toolbar">
+          <div class="catalog-toolbar omni-premium-toolbar">
             <label class="search-box">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
               <input id="search-input" type="search" placeholder="Buscar producto o código..." autocomplete="off" aria-label="Buscar producto">
-              <kbd>⌘ K</kbd>
+              <kbd class="omni-premium-shortcut" aria-hidden="true">Ctrl K</kbd>
             </label>
             <button class="filter-button" id="refresh-button" type="button" title="Actualizar catálogo">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></svg>
@@ -142,10 +143,10 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
           <div id="catalog-status" class="catalog-status" role="status" aria-live="polite">
             <span class="loading-spinner"></span> Cargando catálogo...
           </div>
-          <div class="product-grid" id="product-grid"></div>
+          <div class="product-grid omni-premium-product-grid" id="product-grid"></div>
         </section>
 
-        <aside class="ticket-panel" aria-labelledby="ticket-title">
+        <aside class="ticket-panel omni-premium-ticket" aria-labelledby="ticket-title">
           <div class="ticket-header">
             <div>
               <div class="ticket-title-row"><h2 id="ticket-title">Ticket actual</h2><span class="ticket-number" id="ticket-number">#0001</span></div>
@@ -163,7 +164,7 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
           </div>
 
           <div class="cart-heading"><span>PRODUCTO</span><span>CANT.</span><span>TOTAL</span></div>
-          <div id="cart-items" class="cart-items">
+          <div id="cart-items" class="cart-items omni-premium-cart">
             <div class="empty-cart">
               <div class="empty-cart-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h2l2.2 12.2a2 2 0 0 0 2 1.8h8.6a2 2 0 0 0 2-1.6L21 8H6"/><circle cx="10" cy="21" r="1"/><circle cx="18" cy="21" r="1"/></svg></div>
               <strong>Tu ticket está vacío</strong>
@@ -171,7 +172,7 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
             </div>
           </div>
 
-          <div class="ticket-summary">
+          <div class="ticket-summary omni-premium-summary">
             <div class="summary-row"><span>Subtotal</span><strong id="subtotal">$0.00</strong></div>
             <div class="summary-row tax-row"><label for="tax-rate">IVA <span>(<input id="tax-rate" type="number" min="0" max="100" step="0.01" value="16" aria-label="Porcentaje de IVA">%)</span></label><strong id="tax-amount">$0.00</strong></div>
             <div class="summary-total"><span>Total a pagar</span><strong id="grand-total">$0.00</strong></div>
@@ -198,7 +199,7 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
       </div>
     </main>
   </div>
-  <dialog class="pos-modal" id="checkout-modal">
+  <dialog class="pos-modal omni-premium-modal" id="checkout-modal">
     <form class="pos-modal-card" id="checkout-form">
       <header class="pos-modal-header"><div><span class="eyebrow">CONFIRMAR VENTA</span><h2>Completar venta</h2></div><button class="pos-modal-close" type="button" data-close-pos-modal aria-label="Cerrar">×</button></header>
       <div class="pos-modal-body">
@@ -236,7 +237,7 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
       <footer class="pos-modal-footer"><button type="button" class="checkout-cancel" data-close-pos-modal>Cancelar</button><button type="submit" class="checkout-confirm" id="confirm-sale">Confirmar cobro <span>→</span></button></footer>
     </form>
   </dialog>
-  <dialog class="pos-modal transfer-wait-modal" id="transfer-wait-modal" aria-labelledby="transfer-wait-title">
+  <dialog class="pos-modal omni-premium-modal transfer-wait-modal" id="transfer-wait-modal" aria-labelledby="transfer-wait-title">
     <section class="pos-modal-card">
       <header class="pos-modal-header">
         <div><span class="eyebrow">PAGO POR TRANSFERENCIA</span><h2 id="transfer-wait-title">Realiza tu transferencia</h2></div>
@@ -268,7 +269,7 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
       </footer>
     </section>
   </dialog>
-  <dialog class="pos-modal history-modal" id="history-modal">
+  <dialog class="pos-modal omni-premium-modal history-modal" id="history-modal">
     <section class="pos-modal-card">
       <header class="pos-modal-header"><div><span class="eyebrow">TURNO ACTUAL</span><h2>Historial del día</h2></div><button class="pos-modal-close" type="button" data-close-pos-modal aria-label="Cerrar">×</button></header>
       <div class="history-summary"><div><span>VENTAS REALIZADAS</span><strong id="history-count">0</strong></div><div><span>TOTAL VENDIDO</span><strong id="history-total">$0.00</strong></div></div>
@@ -276,7 +277,25 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
       <footer class="pos-modal-footer"><button type="button" class="checkout-cancel" data-close-pos-modal>Cerrar</button></footer>
     </section>
   </dialog>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog class="omni-premium-command-dialog" aria-label="Buscador rápido de productos">
+    <section class="omni-premium-command-panel">
+      <header class="omni-premium-command-header">
+        <div><span class="eyebrow">BÚSQUEDA RÁPIDA</span><h2>Buscar productos</h2></div>
+        <kbd>Esc</kbd>
+      </header>
+      <label class="omni-premium-command-search-wrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
+        <input class="omni-premium-command-search" type="search" placeholder="Nombre o código de producto..." autocomplete="off" aria-label="Buscar productos">
+      </label>
+      <div class="omni-premium-command-results" aria-live="polite"></div>
+      <p class="omni-premium-command-status" role="status" hidden></p>
+      <footer class="omni-premium-command-footer">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> recorrer <kbd>Enter</kbd> agregar</span>
+        <span>El catálogo conserva sus filtros actuales</span>
+      </footer>
+    </section>
+  </dialog>
+  <div class="toast omni-premium-toast" id="toast" role="status" aria-live="polite"></div>
   <?php if ($currentUser['role'] === 'vendedor'): ?>
     <dialog class="pos-modal warehouse-message-modal" id="warehouse-message-modal">
       <section class="pos-modal-card">
@@ -299,6 +318,7 @@ if ($currentUser['role'] === 'vendedor' && !isset($_SESSION['messages_csrf'])) {
   <?php endif; ?>
   <script>window.omniStockPOS = { csrf: <?= json_encode($_SESSION['pos_csrf']) ?>, messagesCsrf: <?= json_encode($_SESSION['messages_csrf'] ?? '') ?>, role: <?= json_encode($currentUser['role']) ?> };</script>
   <script src="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js" defer></script>
+  <script src="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/js/command-palette.js" defer></script>
   <script src="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/js/atomic/atoms/currency-converter.js" defer></script>
   <?php if ($currentUser['role'] === 'vendedor'): ?>
     <script>window.omniStockMessages = { csrf: <?= json_encode($_SESSION['messages_csrf']) ?> };</script>
