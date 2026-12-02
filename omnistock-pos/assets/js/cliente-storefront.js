@@ -1383,41 +1383,25 @@ if (storeRoot) {
   let pickupBranches = [];
   let pickupMap = null;
   let pickupMarkers = [];
-
-  function haversineDistance(latitude1, longitude1, latitude2, longitude2) {
-    const radians = (degrees) => degrees * Math.PI / 180;
-    const earthRadiusKm = 6371;
-    const deltaLatitude = radians(latitude2 - latitude1);
-    const deltaLongitude = radians(longitude2 - longitude1);
-    const a = Math.sin(deltaLatitude / 2) ** 2 +
-      Math.cos(radians(latitude1)) * Math.cos(radians(latitude2)) *
-      Math.sin(deltaLongitude / 2) ** 2;
-    return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  }
+  let pickupTilesFailed = false;
 
   function selectPickupBranch(branch) {
     byId('store-pickup-branch-id').value = String(branch.id);
     document.querySelectorAll('[data-pickup-id]').forEach((card) => {
-      card.classList.toggle('is-selected', String(card.dataset.pickupId) === String(branch.id));
+      const selected = String(card.dataset.pickupId) === String(branch.id);
+      card.classList.toggle('is-selected', selected);
+      const radio = card.querySelector('input[type="radio"]');
+      if (radio) radio.checked = selected;
     });
+    const selectedMarker = pickupMarkers.find(({ branchId }) => branchId === String(branch.id))?.marker;
+    selectedMarker?.openPopup();
   }
 
   function renderPickupMap(userLocation = null) {
     const list = byId('store-pickup-list');
     const mapStatus = byId('store-map-status');
     if (!list) return;
-    const branches = [...pickupBranches];
-    if (userLocation) {
-      branches.forEach((branch) => {
-        branch.distance = haversineDistance(
-          userLocation.latitude,
-          userLocation.longitude,
-          Number(branch.latitude),
-          Number(branch.longitude)
-        );
-      });
-      branches.sort((left, right) => (left.distance || 0) - (right.distance || 0));
-    }
+    const branches = storefrontUtils.sortBranchesByDistance(pickupBranches, userLocation);
     list.replaceChildren();
     for (const branch of branches) {
       const card = document.createElement('label');
@@ -1434,7 +1418,7 @@ if (storeRoot) {
       const address = document.createElement('small');
       address.textContent = branch.address;
       copy.append(name, address);
-      if (branch.distance !== undefined) {
+      if (Number.isFinite(branch.distance)) {
         const distance = document.createElement('b');
         distance.textContent = `${branch.distance < 1 ? '<1' : branch.distance.toFixed(1)} km`;
         copy.append(distance);
@@ -1451,27 +1435,41 @@ if (storeRoot) {
     }
     if (!pickupMap) {
       pickupMap = window.L.map(mapContainer, { scrollWheelZoom: false });
-      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      const tileLayer = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap',
       }).addTo(pickupMap);
+      tileLayer.on('tileerror', () => {
+        pickupTilesFailed = true;
+        if (mapStatus) mapStatus.textContent = 'El mapa no pudo cargar todos los mosaicos; puedes elegir una sucursal de la lista.';
+      });
     }
-    pickupMarkers.forEach((marker) => marker.remove());
+    pickupMarkers.forEach(({ marker }) => marker.remove());
     pickupMarkers = [];
     const points = [];
     for (const branch of branches) {
       const latitude = Number(branch.latitude);
       const longitude = Number(branch.longitude);
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+          Math.abs(latitude) > 90 || Math.abs(longitude) > 180) continue;
       const marker = window.L.marker([latitude, longitude]).addTo(pickupMap);
-      marker.bindPopup(`${branch.name}<br>${branch.address}`);
+      const popup = document.createElement('div');
+      const popupName = document.createElement('strong');
+      popupName.textContent = branch.name;
+      const popupAddress = document.createElement('p');
+      popupAddress.textContent = branch.address;
+      popup.append(popupName, popupAddress);
+      marker.bindPopup(popup);
       marker.on('click', () => selectPickupBranch(branch));
-      pickupMarkers.push(marker);
+      pickupMarkers.push({ branchId: String(branch.id), marker });
       points.push([latitude, longitude]);
     }
     if (points.length === 1) pickupMap.setView(points[0], 15);
     if (points.length > 1) pickupMap.fitBounds(points, { padding: [30, 30] });
-    if (mapStatus) mapStatus.textContent = `${branches.length} sucursal(es) disponible(s).`;
+    if (branches.length > 0) selectPickupBranch(branches[0]);
+    if (mapStatus && !pickupTilesFailed) {
+      mapStatus.textContent = `${branches.length} sucursal(es) disponible(s).`;
+    }
   }
 
   async function loadPickupBranches() {
@@ -1630,7 +1628,6 @@ if (storeRoot) {
     if (reducedMotionQuery?.matches) return;
     if (categoryCarouselPauseReasons.has('user')) {
       categoryCarouselPauseReasons.delete('user');
-      categoryCarouselPauseReasons.delete('focus');
     } else {
       categoryCarouselPauseReasons.add('user');
     }
