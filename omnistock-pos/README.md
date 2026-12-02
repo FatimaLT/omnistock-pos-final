@@ -69,6 +69,7 @@ http://localhost/omnistock-pos/login.php
 
 ## 📚 Documentación
 
+- **[DEPLOY.md](./DEPLOY.md)** → Variables en Render, preflight de Railway, checklist posterior al deploy y rollback.
 - **[MANUAL_TECNICO.md](./MANUAL_TECNICO.md)** → Arquitectura, API endpoints, troubleshooting
 - **[FASES_DESARROLLO.md](./FASES_DESARROLLO.md)** → Especificaciones del proyecto y fases de desarrollo
 - **[CHECKLIST_PRODUCCION.md](./CHECKLIST_PRODUCCION.md)** → Verificación pre-despliegue en servidor público
