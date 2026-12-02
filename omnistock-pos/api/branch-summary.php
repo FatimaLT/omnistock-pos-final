@@ -5,6 +5,7 @@ header('Cache-Control: no-store');
 require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/product_catalog.php';
+require_once __DIR__ . '/../config/branch_store.php';
 
 function branch_summary_json(array $payload, int $status = 200): void
 {
@@ -56,15 +57,14 @@ try {
         $inventory = $query->fetch();
     }
 
-    $branchConfiguration = require __DIR__ . '/../config/branches.php';
     $branches = array_map(
         static fn(array $branch): array => [
             'name' => $branch['name'],
             'address' => $branch['address'],
             'location' => number_format((float) $branch['latitude'], 4) . ', ' . number_format((float) $branch['longitude'], 4),
-            'status' => 'Ubicación configurada',
+            'status' => $branch['active'] ? 'Activa' : 'Inactiva',
         ],
-        $branchConfiguration
+        branch_store_list($pdo)
     );
 
     $revenue = (float) $sales['revenue'];

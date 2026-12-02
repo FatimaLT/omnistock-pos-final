@@ -10,6 +10,7 @@ require_once __DIR__ . '/../config/payment.php';
 require_once __DIR__ . '/../config/product_catalog.php';
 require_once __DIR__ . '/../config/stock_alerts.php';
 require_once __DIR__ . '/../config/env.php';
+require_once __DIR__ . '/../config/branch_store.php';
 
 $withEnvironment = static function (array $values, callable $check): void {
     $previousValues = [];
@@ -32,6 +33,42 @@ $withEnvironment = static function (array $values, callable $check): void {
 };
 
 $checks = [
+    'keeps branch administration behind an explicit feature flag' => static function () use ($withEnvironment): void {
+        $withEnvironment(['FEATURE_BRANCH_ADMIN' => '0'], static function (): void {
+            if (branch_admin_enabled()) {
+                throw new RuntimeException('Branch administration must stay disabled unless explicitly enabled.');
+            }
+        });
+        $withEnvironment(['FEATURE_BRANCH_ADMIN' => '1'], static function (): void {
+            if (!branch_admin_enabled()) {
+                throw new RuntimeException('The branch administration feature flag should enable the feature.');
+            }
+        });
+    },
+    'validates branch details and geographic coordinate bounds' => static function (): void {
+        $branch = branch_store_validate([
+            'name' => 'Sucursal Centro',
+            'address' => 'Av. Juárez 123',
+            'latitude' => '19.4326',
+            'longitude' => '-99.1332',
+        ]);
+        if ($branch['latitude'] !== 19.4326 || $branch['longitude'] !== -99.1332) {
+            throw new RuntimeException('Valid branch coordinates should be normalized to numbers.');
+        }
+
+        try {
+            branch_store_validate([
+                'name' => 'Sucursal inválida',
+                'address' => 'Dirección',
+                'latitude' => '90.1',
+                'longitude' => '0',
+            ]);
+        } catch (InvalidArgumentException) {
+            return;
+        }
+
+        throw new RuntimeException('Coordinates outside geographic bounds must be rejected.');
+    },
     'disables public demo access in production' => static function () use ($withEnvironment): void {
         $withEnvironment([
             'APP_ENV' => 'production',

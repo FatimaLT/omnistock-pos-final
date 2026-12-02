@@ -80,6 +80,20 @@
 .branch-status { padding: 5px 8px; border: 1px solid rgba(52, 211, 153, .15); border-radius: 99px; color: #9be8c7; font-size: 8px; }
 .branch-empty { color: #8998ad !important; }
 .branch-table td small { color: #78889e; font-size: 8px; }
+.branch-admin-grid { display: grid; grid-template-columns: minmax(260px, .7fr) minmax(0, 1.3fr); align-items: start; gap: 16px; }
+.branch-admin-grid > .feature-card { min-width: 0; }
+.branch-admin-form { display: grid; gap: 12px; }
+.branch-admin-form label { display: grid; gap: 6px; color: #aab8ca; font-size: 10px; font-weight: 600; }
+.branch-admin-form input { width: 100%; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid rgba(148, 163, 184, .15); border-radius: 6px; outline: 0; color: #e1eaf4; background: rgba(8, 15, 28, .46); font: 400 10px var(--font); }
+.branch-admin-form input:focus { border-color: rgba(6, 182, 212, .48); box-shadow: 0 0 0 3px rgba(6, 182, 212, .06); }
+.branch-coordinate-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.branch-admin-list { display: grid; gap: 12px; }
+.branch-admin-item { display: grid; gap: 11px; padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: rgba(8, 15, 28, .28); }
+.branch-admin-item-heading, .branch-status-form { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.branch-admin-item-heading > strong { min-width: 0; color: var(--text); font-size: 11px; overflow-wrap: anywhere; }
+.branch-status.inactive { border-color: rgba(248, 113, 113, .2); color: #fca5a5; }
+.branch-status-form { justify-content: flex-start; }
+.feature-alert.success { border-color: rgba(52, 211, 153, .2); color: #9be8c7; background: rgba(6, 78, 59, .14); }
 .currency-rates-card { margin-top: 15px; }
 .currency-admin-note, .currency-admin-status { color: #8594a8; font-size: 9px; line-height: 1.6; }
 .currency-rates-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
@@ -139,6 +153,7 @@
   .feature-heading { align-items: flex-start; flex-direction: column; }
   .feature-heading h1 { font-size: 21px; }
   .branch-map { min-height: 260px; }
+  .branch-admin-grid { grid-template-columns: 1fr; }
   .summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .summary-metric { padding: 12px; }
   .summary-metric strong { font-size: 16px; }

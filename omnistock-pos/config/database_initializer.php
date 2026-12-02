@@ -444,6 +444,50 @@ function initialize_database_schema(PDO $pdo): void
             $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (7)');
         }
 
+        $branchesMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 8');
+        $branchesMigration->execute();
+        if ($branchesMigration->fetchColumn() === false) {
+            $branchesTable = $pdo->prepare(
+                'SELECT 1 FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND TABLE_TYPE = :table_type'
+            );
+            $branchesTable->execute(['table_name' => 'sucursales', 'table_type' => 'BASE TABLE']);
+            if ($branchesTable->fetchColumn() === false) {
+                $pdo->exec(
+                    'CREATE TABLE sucursales (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        nombre VARCHAR(120) NOT NULL,
+                        direccion VARCHAR(255) NOT NULL,
+                        latitud DECIMAL(10,7) NOT NULL,
+                        longitud DECIMAL(10,7) NOT NULL,
+                        activa BOOLEAN NOT NULL DEFAULT TRUE,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (id),
+                        KEY idx_sucursales_activa (activa)
+                    ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+                );
+            }
+
+            $branchCount = (int) $pdo->query('SELECT COUNT(*) FROM sucursales')->fetchColumn();
+            if ($branchCount === 0) {
+                $branchConfiguration = require __DIR__ . '/branches.php';
+                $insertBranch = $pdo->prepare(
+                    'INSERT INTO sucursales (nombre, direccion, latitud, longitud, activa)
+                     VALUES (:name, :address, :latitude, :longitude, 1)'
+                );
+                foreach ($branchConfiguration as $branch) {
+                    $insertBranch->execute([
+                        'name' => $branch['name'],
+                        'address' => $branch['address'],
+                        'latitude' => $branch['latitude'],
+                        'longitude' => $branch['longitude'],
+                    ]);
+                }
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (8)');
+        }
+
         omni_seed_configured_users($pdo);
         $initialized = true;
     } finally {

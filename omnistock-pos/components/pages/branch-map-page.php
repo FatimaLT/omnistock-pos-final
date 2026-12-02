@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/branch_store.php';
 $featureTitle = 'Mapa de sucursales';
 $activeFeature = 'map';
 $branches = array_map(
@@ -9,7 +11,7 @@ $branches = array_map(
         'lat' => (float) $branch['latitude'],
         'lng' => (float) $branch['longitude'],
     ],
-    require __DIR__ . '/../../config/branches.php'
+    branch_store_list(database_connection())
 );
 require __DIR__ . '/../templates/feature-layout-start.php';
 ?>

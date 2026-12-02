@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../../config/branch_store.php';
 $featureEscape = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 $featureActive = static fn(string $name): string => $activeFeature === $name ? ' selected' : '';
 ?>
@@ -31,6 +32,9 @@ $featureActive = static fn(string $name): string => $activeFeature === $name ? '
         <a class="admin-nav-link<?= $featureActive('map') ?>" href="<?= $featureEscape($appBasePath) ?>/mapa-sucursales.php" aria-label="Mapa de sucursales"<?= $activeFeature === 'map' ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Mapa de sucursales</span></a>
         <?php if ($user['role'] === 'admin'): ?>
           <a class="admin-nav-link<?= $featureActive('summary') ?>" href="<?= $featureEscape($appBasePath) ?>/admin/sucursal-resumen.php" aria-label="Resumen de sucursales"<?= $activeFeature === 'summary' ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 14.8 8.7l6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg><span>Resumen de sucursales</span></a>
+          <?php if (branch_admin_enabled()): ?>
+            <a class="admin-nav-link<?= $featureActive('branches') ?>" href="<?= $featureEscape($appBasePath) ?>/admin/sucursales.php" aria-label="Administrar sucursales"<?= $activeFeature === 'branches' ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V8l8-5 8 5v12"/><path d="M9 20v-6h6v6"/></svg><span>Sucursales</span></a>
+          <?php endif; ?>
           <a class="admin-nav-link" href="<?= $featureEscape($appBasePath) ?>/admin/reports.php" aria-label="Reportes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h17"/><path d="m7 15 4-4 3 2 6-7"/></svg><span>Reportes</span></a>
         <?php endif; ?>
       </nav>
