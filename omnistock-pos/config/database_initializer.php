@@ -488,6 +488,35 @@ function initialize_database_schema(PDO $pdo): void
             $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (8)');
         }
 
+        $aiUsageMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 9');
+        $aiUsageMigration->execute();
+        if ($aiUsageMigration->fetchColumn() === false) {
+            $aiUsageTable = $pdo->prepare(
+                'SELECT 1 FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND TABLE_TYPE = :table_type'
+            );
+            $aiUsageTable->execute(['table_name' => 'ia_uso', 'table_type' => 'BASE TABLE']);
+            if ($aiUsageTable->fetchColumn() === false) {
+                $pdo->exec(
+                    'CREATE TABLE ia_uso (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        usuario_id BIGINT UNSIGNED NOT NULL,
+                        endpoint VARCHAR(60) NOT NULL,
+                        modelo VARCHAR(150) NOT NULL,
+                        input_tokens INT UNSIGNED NOT NULL,
+                        output_tokens INT UNSIGNED NOT NULL,
+                        costo_estimado_usd DECIMAL(12,6) NOT NULL,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (id),
+                        KEY idx_ia_uso_usuario_fecha (usuario_id, created_at),
+                        KEY idx_ia_uso_fecha (created_at)
+                    ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+                );
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (9)');
+        }
+
         omni_seed_configured_users($pdo);
         $initialized = true;
     } finally {

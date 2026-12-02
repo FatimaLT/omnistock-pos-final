@@ -203,6 +203,7 @@ $resumen = $resumenStmt->fetch(PDO::FETCH_ASSOC);
       <p class="dashboard-stock-status" id="dashboard-stock-status" role="status" aria-live="polite">Consultando productos con stock crítico…</p>
       <ul class="dashboard-stock-list" id="dashboard-stock-list" hidden></ul>
     </section>
+    <?php require __DIR__ . '/_ai-assistant.php'; ?>
   </main>
 
   <script>

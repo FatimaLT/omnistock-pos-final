@@ -11,6 +11,7 @@ require_once __DIR__ . '/../config/product_catalog.php';
 require_once __DIR__ . '/../config/stock_alerts.php';
 require_once __DIR__ . '/../config/env.php';
 require_once __DIR__ . '/../config/branch_store.php';
+require_once __DIR__ . '/../config/ai.php';
 
 $withEnvironment = static function (array $values, callable $check): void {
     $previousValues = [];
@@ -33,6 +34,103 @@ $withEnvironment = static function (array $values, callable $check): void {
 };
 
 $checks = [
+    'detects an available secure AI HTTP transport' => static function (): void {
+        $streamsAvailable = filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)
+            && extension_loaded('openssl');
+        if (!function_exists('curl_init') && !$streamsAvailable) {
+            throw new RuntimeException('At least one HTTPS transport should be available in the test runtime.');
+        }
+        if (!ai_http_transport_available()) {
+            throw new RuntimeException('The AI transport helper did not detect the available HTTPS transport.');
+        }
+    },
+    'allows AI configuration with streams and without cURL' => static function (): void {
+        if (!function_exists('proc_open')) {
+            throw new RuntimeException('The stream-only transport test requires proc_open.');
+        }
+
+        $configurationFile = var_export(__DIR__ . '/../config/ai.php', true);
+        $probe = 'require ' . $configurationFile . ';'
+            . 'putenv("FEATURE_AI=1");'
+            . 'putenv("ANTHROPIC_API_KEY=");'
+            . 'putenv("ANTHROPIC_MODEL=test-model");'
+            . 'putenv("AI_MONTHLY_BUDGET_USD=2");'
+            . 'putenv("AI_MAX_REQUESTS_PER_USER_DAY=10");'
+            . 'putenv("AI_INPUT_COST_PER_MTOK=1");'
+            . 'putenv("AI_OUTPUT_COST_PER_MTOK=1");'
+            . '$configuration = ai_configuration();'
+            . '$configuration["api_key"] = "fixture";'
+            . 'if (function_exists("curl_init") || !ai_http_transport_available() || !ai_is_configured($configuration)) { exit(1); }';
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'disable_functions=curl_init', '-d', 'allow_url_fopen=1', '-r', $probe],
+            [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ],
+            $pipes
+        );
+        if (!is_resource($process)) {
+            throw new RuntimeException('Could not launch the stream-only transport test.');
+        }
+
+        fclose($pipes[0]);
+        stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[2]);
+        if (proc_close($process) !== 0) {
+            throw new RuntimeException('AI configuration should accept verified HTTPS streams without cURL.');
+        }
+    },
+    'keeps the AI assistant disabled unless explicitly enabled' => static function () use ($withEnvironment): void {
+        $withEnvironment([
+            'FEATURE_AI' => '0',
+            'ANTHROPIC_API_KEY' => '',
+            'ANTHROPIC_MODEL' => '',
+            'AI_INPUT_COST_PER_MTOK' => '',
+            'AI_OUTPUT_COST_PER_MTOK' => '',
+        ], static function (): void {
+            if (ai_feature_enabled() || ai_is_configured()) {
+                throw new RuntimeException('The AI assistant must remain disabled without explicit configuration.');
+            }
+        });
+    },
+    'estimates AI usage cost from configured token rates' => static function (): void {
+        $estimated = ai_estimate_cost(1_000_000, 500_000, 2.0, 4.0);
+        if ($estimated !== 4.0) {
+            throw new RuntimeException('Token costs should use the configured per-million rates.');
+        }
+    },
+    'blocks AI requests at the mocked monthly budget' => static function (): void {
+        $providerCalls = 0;
+        $mockAnthropic = static function () use (&$providerCalls): void {
+            $providerCalls++;
+        };
+        if (!ai_budget_exhausted(2.0, 2.0)) {
+            $mockAnthropic();
+        }
+        if ($providerCalls !== 0 || ai_budget_exhausted(1.99, 2.0)) {
+            throw new RuntimeException('The monthly budget boundary should block at the configured cap.');
+        }
+    },
+    'blocks AI requests at the mocked per-user daily limit' => static function (): void {
+        $providerCalls = 0;
+        $mockAnthropic = static function () use (&$providerCalls): void {
+            $providerCalls++;
+        };
+        if (!ai_rate_limited(10, 10)) {
+            $mockAnthropic();
+        }
+        if ($providerCalls !== 0 || ai_rate_limited(9, 10)) {
+            throw new RuntimeException('The daily request boundary should block at the configured limit.');
+        }
+    },
+    'sanitizes AI response text before returning it' => static function (): void {
+        if (ai_sanitize_response(" <b>Resumen</b>\n") !== 'Resumen') {
+            throw new RuntimeException('AI response markup should be removed before display.');
+        }
+    },
     'keeps branch administration behind an explicit feature flag' => static function () use ($withEnvironment): void {
         $withEnvironment(['FEATURE_BRANCH_ADMIN' => '0'], static function (): void {
             if (branch_admin_enabled()) {
