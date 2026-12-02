@@ -12,6 +12,7 @@ require_once __DIR__ . '/../config/stock_alerts.php';
 require_once __DIR__ . '/../config/env.php';
 require_once __DIR__ . '/../config/branch_store.php';
 require_once __DIR__ . '/../config/ai.php';
+require_once __DIR__ . '/../config/checkout.php';
 
 $withEnvironment = static function (array $values, callable $check): void {
     $previousValues = [];
@@ -34,6 +35,69 @@ $withEnvironment = static function (array $values, callable $check): void {
 };
 
 $checks = [
+    'validates exactly three unique checkout usernames' => static function (): void {
+        $usernames = checkout_validate_usernames(['admin.demo', 'seller_demo', 'client-01']);
+        if ($usernames !== ['admin.demo', 'seller_demo', 'client-01']) {
+            throw new RuntimeException('A valid three-user checkout should preserve its usernames.');
+        }
+        checkout_validate_usernames([str_repeat('a', 30), 'seller_demo', 'client-01']);
+
+        foreach ([
+            ['admin.demo', 'seller_demo'],
+            ['admin.demo', 'seller_demo', 'client-01', 'extra-user'],
+            ['admin.demo', 'ADMIN.DEMO', 'client-01'],
+            [str_repeat('a', 31), 'seller_demo', 'client-01'],
+        ] as $invalidUsernames) {
+            try {
+                checkout_validate_usernames($invalidUsernames);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+
+            throw new RuntimeException('Checkout must reject the wrong count or duplicate usernames.');
+        }
+    },
+    'rejects checkout usernames outside the allowed format' => static function (): void {
+        foreach ([
+            ['ab', 'seller_demo', 'client-01'],
+            ['admin name', 'seller_demo', 'client-01'],
+            ['admin/demo', 'seller_demo', 'client-01'],
+        ] as $invalidUsernames) {
+            try {
+                checkout_validate_usernames($invalidUsernames);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+
+            throw new RuntimeException('Checkout must reject usernames shorter than 3 or with disallowed characters.');
+        }
+    },
+    'keeps demo checkout disabled unless explicitly enabled' => static function () use ($withEnvironment): void {
+        $withEnvironment(['FEATURE_CHECKOUT' => '0'], static function (): void {
+            if (checkout_feature_enabled()) {
+                throw new RuntimeException('Demo checkout must remain disabled by default.');
+            }
+        });
+        $withEnvironment(['FEATURE_CHECKOUT' => '1'], static function (): void {
+            if (!checkout_feature_enabled()) {
+                throw new RuntimeException('The checkout feature flag should enable the demo checkout.');
+            }
+        });
+    },
+    'uses zero as the checkout plan price when none is configured' => static function () use ($withEnvironment): void {
+        $withEnvironment(['CHECKOUT_PLAN_PRICE' => ''], static function (): void {
+            if (checkout_plan_price() !== '0.00') {
+                throw new RuntimeException('The checkout plan must not invent a price.');
+            }
+        });
+    },
+    'uses the configured checkout plan price' => static function () use ($withEnvironment): void {
+        $withEnvironment(['CHECKOUT_PLAN_PRICE' => '125.50'], static function (): void {
+            if (checkout_plan_price() !== '125.50') {
+                throw new RuntimeException('The configured checkout plan price should be preserved.');
+            }
+        });
+    },
     'detects an available secure AI HTTP transport' => static function (): void {
         $streamsAvailable = filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)
             && extension_loaded('openssl');
