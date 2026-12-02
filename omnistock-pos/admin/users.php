@@ -119,26 +119,10 @@ function users_escape(mixed $value): string
   <script src="../assets/js/theme-toggle.js"></script>
   <link rel="stylesheet" href="../assets/css/app.css">
   <link rel="stylesheet" href="../assets/css/admin.css">
-  <style>
-    .users-grid { display: grid; grid-template-columns: minmax(270px, .75fr) minmax(0, 1.25fr); gap: 18px; }
-    .users-card { padding: 20px; border: 1px solid var(--border); border-radius: 11px; background: rgba(16, 26, 45, .68); }
-    .users-card h2 { margin: 0 0 7px; color: #e3ebf5; font: 600 14px var(--display); }
-    .users-card > p { margin: 0 0 18px; color: #8797ac; font-size: 10px; line-height: 1.6; }
-    .users-form { display: grid; gap: 13px; }
-    .users-form label { display: grid; gap: 6px; color: #bac6d5; font-size: 10px; }
-    .users-form input, .users-form select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; outline: 0; color: #e1eaf4; background: #0c1525; font-size: 11px; }
-    .users-form input:focus, .users-form select:focus { border-color: rgba(6, 182, 212, .48); }
-    .users-table { width: 100%; border-collapse: collapse; text-align: left; }
-    .users-table th, .users-table td { padding: 11px 9px; border-bottom: 1px solid rgba(148, 163, 184, .08); color: #afbdce; font-size: 10px; overflow-wrap: anywhere; }
-    .users-table th { color: #74849a; font-size: 8px; letter-spacing: .7px; }
-    .users-role span { display: inline-block; padding: 3px 8px; border-radius: 999px; background: rgba(6, 182, 212, .12); color: #9deaf5; }
-    .users-alert { margin-bottom: 15px; padding: 11px; border: 1px solid rgba(248, 113, 113, .2); border-radius: 7px; color: #fca5a5; font-size: 10px; }
-    .users-alert.success { border-color: rgba(52, 211, 153, .2); color: #a7e8ce; }
-    @media (max-width: 760px) { .users-grid { grid-template-columns: 1fr; } }
-  </style>
   <link rel="stylesheet" href="../assets/css/theme-toggle.css">
+  <link rel="stylesheet" href="../assets/css/premium-admin.css">
 </head>
-<body class="admin-page">
+<body class="admin-page omni-premium-admin">
   <div class="admin-shell">
     <aside class="admin-sidebar">
       <a class="brand admin-brand" href="index.php"><span class="brand-mark">O</span><span class="brand-name">omni<span>stock</span><small>POS ENGINE</small></span></a>
@@ -165,10 +149,10 @@ function users_escape(mixed $value): string
         <div class="users-grid">
           <section class="users-card">
             <h2>Crear perfil</h2>
-            <p>La contraseña se guarda con `password_hash()`.</p>
+            <p>Completa los datos de acceso y elige qué panel podrá usar la cuenta. La contraseña se protege automáticamente.</p>
             <form class="users-form" method="post">
               <input type="hidden" name="csrf_token" value="<?= users_escape($_SESSION['users_csrf']) ?>">
-              <label>Nombre del vendedor<input name="name" maxlength="80" autocomplete="name" required></label>
+              <label>Nombre completo<input name="name" maxlength="80" autocomplete="name" required></label>
               <?php if ($emailColumn !== null): ?><label>Correo electrónico<input name="email" type="email" maxlength="150" autocomplete="email" required></label><?php endif; ?>
               <label>Contraseña (mínimo 12 caracteres)<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password" required></label>
               <label>Rol<select name="role"><option value="vendedor">Vendedor</option><option value="cliente">Cliente</option></select></label>

@@ -18,8 +18,9 @@ $featureActive = static fn(string $name): string => $activeFeature === $name ? '
   <link rel="stylesheet" href="<?= $featureEscape($appBasePath) ?>/assets/css/admin.css">
   <link rel="stylesheet" href="<?= $featureEscape($appBasePath) ?>/assets/css/advanced-features.css">
   <link rel="stylesheet" href="<?= $featureEscape($appBasePath) ?>/assets/css/theme-toggle.css">
+  <link rel="stylesheet" href="<?= $featureEscape($appBasePath) ?>/assets/css/premium-admin.css">
 </head>
-<body class="admin-page">
+<body class="admin-page<?= in_array($activeFeature, ['map', 'summary'], true) ? ' omni-premium-admin' : '' ?>">
   <div class="admin-shell">
     <aside class="admin-sidebar">
       <a class="brand admin-brand" href="<?= $featureEscape($appBasePath) ?>/index.php" aria-label="OmniStock, ir al punto de venta"><span class="brand-mark">O</span><span class="brand-name">omni<span>stock</span><small>POS ENGINE</small></span></a>

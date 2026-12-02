@@ -100,79 +100,9 @@ $resumen = $resumenStmt->fetch(PDO::FETCH_ASSOC);
   <script src="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/js/theme-toggle.js"></script>
   <link rel="stylesheet" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/css/theme-modern.css">
   <link rel="stylesheet" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/css/theme-toggle.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    .dashboard-header { margin-bottom: 2rem; }
-    .dashboard-controls {
-      display: flex;
-      gap: 1rem;
-      margin-bottom: 2rem;
-      flex-wrap: wrap;
-    }
-    .stat-cards {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-      gap: 1.5rem;
-      margin-bottom: 2rem;
-    }
-    .stat-card {
-      background: var(--glass-bg);
-      backdrop-filter: var(--glass-backdrop);
-      border: 1px solid var(--glass-border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      transition: all 0.3s ease;
-    }
-    .stat-card:hover {
-      border-color: var(--accent-cyan);
-      box-shadow: var(--shadow-cyan);
-    }
-    .stat-value {
-      font-size: 2rem;
-      font-weight: 700;
-      color: var(--accent-cyan);
-      margin: 0.5rem 0;
-    }
-    .stat-label {
-      font-size: 0.875rem;
-      color: var(--gray-400);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-    .charts-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-      gap: 1.5rem;
-      margin-bottom: 2rem;
-    }
-    .chart-container {
-      background: var(--glass-bg);
-      backdrop-filter: var(--glass-backdrop);
-      border: 1px solid var(--glass-border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      box-shadow: var(--shadow-md);
-    }
-    .chart-title {
-      font-size: 1.125rem;
-      font-weight: 700;
-      color: var(--white);
-      margin-bottom: 1rem;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-    .chart-title::before {
-      content: '';
-      display: inline-block;
-      width: 4px;
-      height: 1.125rem;
-      background: var(--accent-cyan);
-      border-radius: 2px;
-    }
-  </style>
+  <link rel="stylesheet" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/assets/css/premium-admin.css">
 </head>
-<body class="theme-modern-page">
+<body class="theme-modern-page omni-premium-dashboard">
   <header class="navbar">
     <div class="container">
       <div class="navbar-brand">
@@ -198,10 +128,10 @@ $resumen = $resumenStmt->fetch(PDO::FETCH_ASSOC);
     </div>
   </header>
 
-  <main class="container" style="padding: 2rem 1.5rem;">
+  <main class="container dashboard-content">
     <div class="dashboard-header">
-      <h1 style="font-size: 2rem; color: var(--white); margin-bottom: 0.5rem;">📊 Dashboard de Ventas</h1>
-      <p style="color: var(--gray-400); font-size: 0.875rem;">Período: <?= htmlspecialchars($fechaInicio, ENT_QUOTES, 'UTF-8') ?> a <?= htmlspecialchars($fechaFin, ENT_QUOTES, 'UTF-8') ?></p>
+      <h1>Dashboard de Ventas</h1>
+      <p>Período: <?= htmlspecialchars($fechaInicio, ENT_QUOTES, 'UTF-8') ?> a <?= htmlspecialchars($fechaFin, ENT_QUOTES, 'UTF-8') ?></p>
     </div>
 
     <div class="dashboard-controls">
@@ -244,100 +174,274 @@ $resumen = $resumenStmt->fetch(PDO::FETCH_ASSOC);
       <!-- Gráfico de Ventas por Día -->
       <div class="chart-container">
         <div class="chart-title">Ventas por Día</div>
-        <canvas id="ventasChart"></canvas>
+        <canvas id="ventasChart" role="img" aria-label="Ventas por día"></canvas>
       </div>
 
       <!-- Gráfico de Métodos de Pago -->
       <div class="chart-container">
         <div class="chart-title">Métodos de Pago</div>
-        <canvas id="pagosChart"></canvas>
+        <canvas id="pagosChart" role="img" aria-label="Distribución de métodos de pago"></canvas>
+        <div class="canvas-legend" id="pagosLegend" aria-label="Detalle de métodos de pago"></div>
       </div>
 
       <!-- Gráfico de Productos Top -->
       <div class="chart-container">
         <div class="chart-title">Productos Más Vendidos</div>
-        <canvas id="productosChart"></canvas>
+        <canvas id="productosChart" role="img" aria-label="Productos más vendidos"></canvas>
       </div>
     </div>
+
+    <section class="dashboard-stock-panel" aria-labelledby="dashboard-stock-title">
+      <header>
+        <div>
+          <p class="dashboard-stock-kicker">CONTROL DE INVENTARIO</p>
+          <h2 id="dashboard-stock-title">Stock bajo</h2>
+          <p>Productos que requieren atención y estado de reabastecimiento.</p>
+        </div>
+        <a class="dashboard-stock-link" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/admin/index.php">Abrir catálogo <span aria-hidden="true">↗</span></a>
+      </header>
+      <p class="dashboard-stock-status" id="dashboard-stock-status" role="status" aria-live="polite">Consultando productos con stock crítico…</p>
+      <ul class="dashboard-stock-list" id="dashboard-stock-list" hidden></ul>
+    </section>
   </main>
 
   <script>
-    // Gráfico de Ventas por Día
-    const ventasData = <?= json_encode($ventasPorDia, JSON_UNESCAPED_UNICODE) ?>;
-    const ventasCtx = document.getElementById('ventasChart').getContext('2d');
-    new Chart(ventasCtx, {
-      type: 'line',
-      data: {
-        labels: ventasData.map(d => d.fecha),
-        datasets: [{
-          label: 'Total de Ventas ($)',
-          data: ventasData.map(d => d.total_ventas),
-          borderColor: '#06b6d4',
-          backgroundColor: 'rgba(6, 182, 212, 0.1)',
-          borderWidth: 2,
-          tension: 0.4,
-          fill: true,
-          pointBackgroundColor: '#06b6d4',
-          pointBorderColor: '#fff',
-          pointBorderWidth: 2,
-          pointRadius: 4,
-        }]
-      },
-      options: {
-        responsive: true,
-        plugins: { legend: { labels: { color: '#999' } } },
-        scales: {
-          y: { ticks: { color: '#999' }, grid: { color: 'rgba(255,255,255,0.1)' } },
-          x: { ticks: { color: '#999' }, grid: { color: 'rgba(255,255,255,0.1)' } }
-        }
-      }
-    });
+    const salesByDay = <?= json_encode($ventasPorDia, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+    const paymentMethods = <?= json_encode($datosPagos, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+    const topProducts = <?= json_encode($topProductos, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+    const chartColors = ['#22d3ee', '#34d399', '#fbbf24', '#818cf8', '#fb7185'];
+    const chartText = '#8291a6';
+    const chartGrid = 'rgba(148, 163, 184, .14)';
 
-    // Gráfico de Métodos de Pago
-    const pagosData = <?= json_encode($datosPagos, JSON_UNESCAPED_UNICODE) ?>;
-    const pagosCtx = document.getElementById('pagosChart').getContext('2d');
-    new Chart(pagosCtx, {
-      type: 'doughnut',
-      data: {
-        labels: pagosData.map(p => p.tipo_pago),
-        datasets: [{
-          data: pagosData.map(p => p.cantidad),
-          backgroundColor: ['#06b6d4', '#10b981', '#f59e0b', '#3b82f6', '#ef4444'],
-          borderColor: '#1e293b',
-          borderWidth: 2,
-        }]
-      },
-      options: {
-        responsive: true,
-        plugins: { legend: { labels: { color: '#999' } } }
-      }
-    });
+    function prepareCanvas(canvas) {
+      const bounds = canvas.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.round(bounds.width * ratio));
+      canvas.height = Math.max(1, Math.round(bounds.height * ratio));
+      const context = canvas.getContext('2d');
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.clearRect(0, 0, bounds.width, bounds.height);
+      return { context, width: bounds.width, height: bounds.height };
+    }
 
-    // Gráfico de Productos Top
-    const productosData = <?= json_encode($topProductos, JSON_UNESCAPED_UNICODE) ?>;
-    const productosCtx = document.getElementById('productosChart').getContext('2d');
-    new Chart(productosCtx, {
-      type: 'bar',
-      data: {
-        labels: productosData.map(p => p.nombre),
-        datasets: [{
-          label: 'Cantidad Vendida',
-          data: productosData.map(p => p.cantidad_vendida),
-          backgroundColor: 'rgba(6, 182, 212, 0.6)',
-          borderColor: '#06b6d4',
-          borderWidth: 2,
-        }]
-      },
-      options: {
-        indexAxis: 'y',
-        responsive: true,
-        plugins: { legend: { labels: { color: '#999' } } },
-        scales: {
-          x: { ticks: { color: '#999' }, grid: { color: 'rgba(255,255,255,0.1)' } },
-          y: { ticks: { color: '#999' }, grid: { color: 'rgba(255,255,255,0.1)' } }
-        }
+    function drawSalesChart() {
+      const canvas = document.querySelector('#ventasChart');
+      const { context: ctx, width, height } = prepareCanvas(canvas);
+      const values = salesByDay.map((sale) => Number(sale.total_ventas) || 0);
+      const max = Math.max(1, ...values);
+      const left = 50;
+      const right = 12;
+      const top = 14;
+      const bottom = 28;
+      const chartWidth = Math.max(1, width - left - right);
+      const chartHeight = Math.max(1, height - top - bottom);
+
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      for (let line = 0; line <= 3; line++) {
+        const y = top + chartHeight * line / 3;
+        ctx.strokeStyle = chartGrid;
+        ctx.beginPath();
+        ctx.moveTo(left, y);
+        ctx.lineTo(width - right, y);
+        ctx.stroke();
+        ctx.fillStyle = chartText;
+        ctx.textAlign = 'right';
+        ctx.fillText(`$${Math.round(max * (1 - line / 3)).toLocaleString('es-MX')}`, left - 8, y);
       }
+
+      if (!values.length || values.every((value) => value === 0)) {
+        ctx.fillStyle = chartText;
+        ctx.textAlign = 'center';
+        ctx.fillText('Sin ventas en este período', width / 2, height / 2);
+        return;
+      }
+
+      const points = values.map((value, index) => ({
+        x: left + (values.length < 2 ? chartWidth / 2 : chartWidth * index / (values.length - 1)),
+        y: top + chartHeight * (1 - value / max),
+      }));
+      const gradient = ctx.createLinearGradient(0, top, 0, height - bottom);
+      gradient.addColorStop(0, 'rgba(34, 211, 238, .24)');
+      gradient.addColorStop(1, 'rgba(34, 211, 238, 0)');
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, height - bottom);
+      points.forEach((point) => ctx.lineTo(point.x, point.y));
+      ctx.lineTo(points[points.length - 1].x, height - bottom);
+      ctx.closePath();
+      ctx.fillStyle = gradient;
+      ctx.fill();
+
+      ctx.beginPath();
+      points.forEach((point, index) => {
+        if (index === 0) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      });
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      points.forEach((point) => {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#22d3ee';
+        ctx.fill();
+      });
+
+      ctx.fillStyle = chartText;
+      ctx.textAlign = 'center';
+      const step = Math.max(1, Math.ceil(salesByDay.length / 7));
+      salesByDay.forEach((sale, index) => {
+        if (index % step !== 0 && index !== salesByDay.length - 1) return;
+        const label = String(sale.fecha || '').slice(5).replace('-', '/');
+        ctx.fillText(label, points[index].x, height - 11);
+      });
+    }
+
+    function drawPaymentChart() {
+      const canvas = document.querySelector('#pagosChart');
+      const { context: ctx, width, height } = prepareCanvas(canvas);
+      const values = paymentMethods.map((payment) => Math.max(0, Number(payment.cantidad) || 0));
+      const total = values.reduce((sum, value) => sum + value, 0);
+      const radius = Math.max(25, Math.min(width * .29, height * .37));
+      const centerX = width / 2;
+      const centerY = height / 2;
+
+      let start = -Math.PI / 2;
+      values.forEach((value, index) => {
+        if (!total) return;
+        const end = start + Math.PI * 2 * value / total;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, start, end);
+        ctx.arc(centerX, centerY, radius * .62, end, start, true);
+        ctx.closePath();
+        ctx.fillStyle = chartColors[index % chartColors.length];
+        ctx.fill();
+        start = end;
+      });
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#e8eef6';
+      ctx.font = '700 20px system-ui, sans-serif';
+      ctx.fillText(String(total), centerX, centerY - 5);
+      ctx.fillStyle = chartText;
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText('ventas', centerX, centerY + 13);
+
+      const legend = document.querySelector('#pagosLegend');
+      legend.replaceChildren();
+      paymentMethods.forEach((payment, index) => {
+        const item = document.createElement('span');
+        item.className = 'canvas-legend-item';
+        const swatch = document.createElement('i');
+        swatch.style.backgroundColor = chartColors[index % chartColors.length];
+        const label = document.createElement('span');
+        label.textContent = `${payment.tipo_pago || 'Otro'} · ${Number(payment.cantidad) || 0}`;
+        item.append(swatch, label);
+        legend.append(item);
+      });
+      if (!paymentMethods.length) {
+        const empty = document.createElement('span');
+        empty.className = 'canvas-legend-empty';
+        empty.textContent = 'Sin métodos de pago registrados.';
+        legend.append(empty);
+      }
+    }
+
+    function drawProductsChart() {
+      const canvas = document.querySelector('#productosChart');
+      const { context: ctx, width, height } = prepareCanvas(canvas);
+      if (!topProducts.length) {
+        ctx.fillStyle = chartText;
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Aún no hay productos vendidos', width / 2, height / 2);
+        return;
+      }
+
+      const rows = topProducts.slice(0, 5);
+      const max = Math.max(1, ...rows.map((product) => Number(product.cantidad_vendida) || 0));
+      const labelWidth = Math.min(115, width * .34);
+      const valueWidth = 38;
+      const barStart = labelWidth + 8;
+      const barWidth = Math.max(1, width - barStart - valueWidth);
+      const rowHeight = height / rows.length;
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      rows.forEach((product, index) => {
+        const y = rowHeight * index + rowHeight / 2;
+        const label = String(product.nombre || 'Producto');
+        ctx.fillStyle = '#b7c5d5';
+        ctx.textAlign = 'left';
+        ctx.fillText(label.length > 18 ? `${label.slice(0, 17)}…` : label, 0, y);
+        ctx.fillStyle = 'rgba(148, 163, 184, .12)';
+        ctx.fillRect(barStart, y - 5, barWidth, 10);
+        const value = Number(product.cantidad_vendida) || 0;
+        const gradient = ctx.createLinearGradient(barStart, 0, barStart + barWidth, 0);
+        gradient.addColorStop(0, '#0891b2');
+        gradient.addColorStop(1, '#22d3ee');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(barStart, y - 5, barWidth * value / max, 10);
+        ctx.fillStyle = chartText;
+        ctx.textAlign = 'right';
+        ctx.fillText(String(value), width, y);
+      });
+    }
+
+    function drawCharts() {
+      drawSalesChart();
+      drawPaymentChart();
+      drawProductsChart();
+    }
+
+    let chartResizeTimer;
+    window.addEventListener('resize', () => {
+      window.clearTimeout(chartResizeTimer);
+      chartResizeTimer = window.setTimeout(drawCharts, 100);
     });
+    drawCharts();
+
+    (() => {
+      const status = document.querySelector('#dashboard-stock-status');
+      const list = document.querySelector('#dashboard-stock-list');
+      const renderProducts = (products) => {
+        list.replaceChildren();
+        products.slice(0, 5).forEach((product) => {
+          const item = document.createElement('li');
+          const details = document.createElement('span');
+          details.className = 'dashboard-stock-product';
+          const name = document.createElement('strong');
+          name.textContent = product.name || 'Producto';
+          const stock = document.createElement('small');
+          stock.textContent = `Existencia ${product.stock} · Mínimo ${product.minimum}`;
+          details.append(name, stock);
+          const state = document.createElement('span');
+          state.className = product.pending_order ? 'dashboard-stock-order pending' : 'dashboard-stock-order';
+          state.textContent = product.pending_order ? `En camino · #${product.pending_order}` : 'Requiere reabastecimiento';
+          item.append(details, state);
+          list.append(item);
+        });
+        list.hidden = products.length === 0;
+        status.textContent = products.length
+          ? `${products.length} producto${products.length === 1 ? '' : 's'} con stock crítico${products.length > 5 ? '; se muestran los primeros cinco' : ''}.`
+          : 'No hay productos con stock crítico.';
+      };
+
+      fetch('../api/stock-alerts.php', { headers: { Accept: 'application/json' } })
+        .then(async (response) => {
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || 'No se pudieron cargar las alertas de stock.');
+          if (!Array.isArray(payload.products)) throw new Error('La respuesta de alertas no tiene el formato esperado.');
+          return payload.products;
+        })
+        .then(renderProducts)
+        .catch((error) => {
+          status.classList.add('error');
+          status.textContent = error.message || 'No se pudieron cargar las alertas de stock.';
+          console.error('OmniStock dashboard stock alerts:', error);
+        });
+    })();
   </script>
 </body>
 </html>

@@ -128,8 +128,9 @@ $topMax = max(1, ...array_map(static fn(array $product): float => (float) $produ
   <link rel="stylesheet" href="../assets/css/admin.css">
   <link rel="stylesheet" href="../assets/css/reports.css">
   <link rel="stylesheet" href="../assets/css/theme-toggle.css">
+  <link rel="stylesheet" href="../assets/css/premium-admin.css">
 </head>
-<body class="admin-page">
+<body class="admin-page omni-premium-admin">
   <div class="admin-shell">
     <aside class="admin-sidebar">
       <a class="brand admin-brand" href="index.php"><span class="brand-mark">O</span><span class="brand-name">omni<span>stock</span><small>POS ENGINE</small></span></a>
