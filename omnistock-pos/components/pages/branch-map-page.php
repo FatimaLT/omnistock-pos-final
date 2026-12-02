@@ -2,16 +2,35 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/branch_store.php';
+require_once __DIR__ . '/../../config/reviews.php';
 $featureTitle = 'Mapa de sucursales';
 $activeFeature = 'map';
+$pdo = database_connection();
+$branchRows = branch_store_list($pdo);
+$reviewSummaries = reviews_branch_summaries(
+    $pdo,
+    array_column($branchRows, 'id')
+);
 $branches = array_map(
-    static fn(array $branch): array => [
-        'name' => $branch['name'],
-        'address' => $branch['address'],
-        'lat' => (float) $branch['latitude'],
-        'lng' => (float) $branch['longitude'],
-    ],
-    branch_store_list(database_connection())
+    static function (array $branch) use ($reviewSummaries): array {
+        $summary = $reviewSummaries[(int) $branch['id']] ?? [
+            'review_count' => 0,
+            'average_rating' => 0.0,
+            'recent_reviews' => [],
+        ];
+
+        return [
+            'id' => $branch['id'],
+            'name' => $branch['name'],
+            'address' => $branch['address'],
+            'lat' => (float) $branch['latitude'],
+            'lng' => (float) $branch['longitude'],
+            'review_count' => $summary['review_count'],
+            'average_rating' => $summary['average_rating'],
+            'recent_reviews' => $summary['recent_reviews'],
+        ];
+    },
+    $branchRows
 );
 require __DIR__ . '/../templates/feature-layout-start.php';
 ?>

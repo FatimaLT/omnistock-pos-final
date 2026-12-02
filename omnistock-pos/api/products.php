@@ -10,12 +10,6 @@ require_once __DIR__ . '/../config/product_catalog.php';
 
 start_user_session();
 
-if (!isset($_SESSION['user_id'])) {
-    http_response_code(401);
-    echo json_encode(['error' => 'Inicia sesión para consultar el catálogo.'], JSON_UNESCAPED_UNICODE);
-    exit;
-}
-
 function send_json(array $payload, int $status = 200): void
 {
     http_response_code($status);
@@ -79,6 +73,20 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     send_json(['error' => 'Método no permitido.'], 405);
 }
 
+$rateWindow = (int) ($_SESSION['products_rate_window'] ?? 0);
+$rateCount = (int) ($_SESSION['products_rate_count'] ?? 0);
+$now = time();
+if ($now - $rateWindow >= 60) {
+    $rateWindow = $now;
+    $rateCount = 0;
+}
+if ($rateCount >= 120) {
+    header('Retry-After: ' . max(1, 60 - ($now - $rateWindow)));
+    send_json(['error' => 'Demasiadas consultas al catálogo. Inténtalo en un momento.'], 429);
+}
+$_SESSION['products_rate_window'] = $rateWindow;
+$_SESSION['products_rate_count'] = $rateCount + 1;
+
 try {
     $pdo = database_connection();
     $columns = product_catalog_columns($pdo);
@@ -103,7 +111,7 @@ try {
         $productAlias . '.' . product_catalog_identifier($map['name']) . ' AS product_name',
         $productAlias . '.' . product_catalog_identifier($map['price']) . ' AS product_price',
     ];
-    foreach (['image', 'code', 'stock', 'stock_minimum', 'description'] as $field) {
+    foreach (['image', 'code', 'stock', 'description'] as $field) {
         $select[] = isset($map[$field])
             ? $productAlias . '.' . product_catalog_identifier($map[$field]) . ' AS product_' . $field
             : 'NULL AS product_' . $field;
@@ -211,7 +219,6 @@ try {
             'category_id' => $categoryKey,
             'code' => (string) ($row['product_code'] ?? ''),
             'stock' => is_numeric($row['product_stock']) ? (float) $row['product_stock'] : null,
-            'stock_minimum' => is_numeric($row['product_stock_minimum']) ? (int) $row['product_stock_minimum'] : 5,
             'description' => trim((string) ($row['product_description'] ?? '')),
         ];
     }
@@ -232,9 +239,9 @@ try {
     });
 
     send_json(['categories' => $categoryList, 'products' => $products]);
-} catch (PDOException $exception) {
-    error_log('OmniStock products endpoint: ' . $exception->getMessage());
+} catch (Throwable) {
+    error_log('OmniStock products endpoint: database query failed.');
     send_json([
-        'error' => 'No se pudo cargar el catálogo. Verifica MySQL, las credenciales y la tabla productos.',
+        'error' => 'No se pudo cargar el catálogo en este momento.',
     ], 500);
 }

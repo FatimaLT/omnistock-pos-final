@@ -6,6 +6,28 @@ function branch_admin_enabled(): bool
     return getenv('FEATURE_BRANCH_ADMIN') === '1';
 }
 
+final class BranchDuplicateException extends RuntimeException
+{
+    public function __construct(public readonly array $existingBranch)
+    {
+        parent::__construct(
+            $existingBranch['active']
+                ? 'Ya existe una sucursal activa con ese nombre y dirección.'
+                : 'Ya existe una sucursal inactiva con ese nombre y dirección. Puedes reactivarla.'
+        );
+    }
+}
+
+function branch_store_normalize_text(string $value): string
+{
+    $normalized = preg_replace('/\s+/u', ' ', trim($value));
+    if (!is_string($normalized)) {
+        throw new InvalidArgumentException('El nombre o la dirección contienen texto no válido.');
+    }
+
+    return trim($normalized);
+}
+
 function branch_store_table_exists(PDO $pdo): bool
 {
     $statement = $pdo->prepare(
@@ -83,8 +105,8 @@ function branch_store_find(PDO $pdo, int $id): array
 
 function branch_store_validate(array $data): array
 {
-    $name = trim(is_string($data['name'] ?? null) ? $data['name'] : '');
-    $address = trim(is_string($data['address'] ?? null) ? $data['address'] : '');
+    $name = branch_store_normalize_text(is_string($data['name'] ?? null) ? $data['name'] : '');
+    $address = branch_store_normalize_text(is_string($data['address'] ?? null) ? $data['address'] : '');
     $latitudeValue = $data['latitude'] ?? null;
     $longitudeValue = $data['longitude'] ?? null;
 
@@ -118,35 +140,140 @@ function branch_store_validate(array $data): array
     ];
 }
 
+function branch_store_with_write_lock(PDO $pdo, callable $operation): mixed
+{
+    $databaseName = $pdo->query('SELECT DATABASE()')->fetchColumn();
+    if (!is_string($databaseName) || $databaseName === '') {
+        throw new RuntimeException('No se pudo identificar la base de datos de sucursales.');
+    }
+
+    $lockName = 'omnistock_branch_' . substr(hash('sha256', $databaseName), 0, 24);
+    $lockStatement = $pdo->prepare('SELECT GET_LOCK(:lock_name, 5)');
+    $lockStatement->execute(['lock_name' => $lockName]);
+    if ((int) $lockStatement->fetchColumn() !== 1) {
+        throw new RuntimeException('Las sucursales están siendo modificadas. Inténtalo nuevamente.');
+    }
+
+    try {
+        if (!$pdo->beginTransaction()) {
+            throw new RuntimeException('No se pudo iniciar la operación de sucursales.');
+        }
+
+        $result = $operation();
+        if (!$pdo->commit()) {
+            throw new RuntimeException('No se pudo confirmar la operación de sucursales.');
+        }
+
+        return $result;
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
+    } finally {
+        try {
+            $releaseStatement = $pdo->prepare('SELECT RELEASE_LOCK(:lock_name)');
+            $releaseStatement->execute(['lock_name' => $lockName]);
+        } catch (PDOException) {
+            error_log('OmniStock branch store: write lock release failed.');
+        }
+    }
+}
+
+function branch_store_find_duplicate(PDO $pdo, array $branch, ?int $excludeId = null): ?array
+{
+    $candidateName = branch_store_normalize_text((string) $branch['name']);
+    $candidateAddress = branch_store_normalize_text((string) $branch['address']);
+    $rows = $pdo->query(
+        'SELECT id, nombre, direccion, latitud, longitud, activa, created_at
+         FROM sucursales FOR UPDATE'
+    )->fetchAll(PDO::FETCH_ASSOC);
+    $comparison = $pdo->prepare(
+        'SELECT
+            (CONVERT(:existing_name USING utf8mb4) COLLATE utf8mb4_unicode_ci =
+             CONVERT(:candidate_name USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+            AND
+            (CONVERT(:existing_address USING utf8mb4) COLLATE utf8mb4_unicode_ci =
+             CONVERT(:candidate_address USING utf8mb4) COLLATE utf8mb4_unicode_ci)'
+    );
+
+    foreach ($rows as $row) {
+        if ($excludeId !== null && (int) $row['id'] === $excludeId) {
+            continue;
+        }
+
+        $comparison->execute([
+            'existing_name' => branch_store_normalize_text((string) $row['nombre']),
+            'candidate_name' => $candidateName,
+            'existing_address' => branch_store_normalize_text((string) $row['direccion']),
+            'candidate_address' => $candidateAddress,
+        ]);
+        if ((int) $comparison->fetchColumn() === 1) {
+            return branch_store_row($row);
+        }
+    }
+
+    return null;
+}
+
 function branch_store_create(PDO $pdo, array $data): array
 {
     $branch = branch_store_validate($data);
-    $statement = $pdo->prepare(
-        'INSERT INTO sucursales (nombre, direccion, latitud, longitud)
-         VALUES (:name, :address, :latitude, :longitude)'
-    );
-    $statement->execute($branch);
 
-    return branch_store_find($pdo, (int) $pdo->lastInsertId());
+    return branch_store_with_write_lock($pdo, static function () use ($pdo, $branch): array {
+        $duplicate = branch_store_find_duplicate($pdo, $branch);
+        if ($duplicate !== null) {
+            throw new BranchDuplicateException($duplicate);
+        }
+
+        $statement = $pdo->prepare(
+            'INSERT INTO sucursales (nombre, direccion, latitud, longitud)
+             VALUES (:name, :address, :latitude, :longitude)'
+        );
+        $statement->execute($branch);
+
+        return branch_store_find($pdo, (int) $pdo->lastInsertId());
+    });
 }
 
 function branch_store_update(PDO $pdo, int $id, array $data): array
 {
     $branch = branch_store_validate($data);
-    $statement = $pdo->prepare(
-        'UPDATE sucursales
-         SET nombre = :name, direccion = :address, latitud = :latitude, longitud = :longitude
-         WHERE id = :id'
-    );
-    $statement->execute($branch + ['id' => $id]);
 
-    return branch_store_find($pdo, $id);
+    return branch_store_with_write_lock($pdo, static function () use ($pdo, $id, $branch): array {
+        $duplicate = branch_store_find_duplicate($pdo, $branch, $id);
+        if ($duplicate !== null) {
+            throw new BranchDuplicateException($duplicate);
+        }
+
+        $statement = $pdo->prepare(
+            'UPDATE sucursales
+             SET nombre = :name, direccion = :address, latitud = :latitude, longitud = :longitude
+             WHERE id = :id'
+        );
+        $statement->execute($branch + ['id' => $id]);
+
+        return branch_store_find($pdo, $id);
+    });
 }
 
 function branch_store_set_active(PDO $pdo, int $id, bool $active): array
 {
-    $statement = $pdo->prepare('UPDATE sucursales SET activa = :active WHERE id = :id');
-    $statement->execute(['active' => $active ? 1 : 0, 'id' => $id]);
+    return branch_store_with_write_lock($pdo, static function () use ($pdo, $id, $active): array {
+        $branch = branch_store_find($pdo, $id);
+        if ($active) {
+            $duplicate = branch_store_find_duplicate($pdo, [
+                'name' => $branch['name'],
+                'address' => $branch['address'],
+            ], $id);
+            if ($duplicate !== null) {
+                throw new BranchDuplicateException($duplicate);
+            }
+        }
 
-    return branch_store_find($pdo, $id);
+        $statement = $pdo->prepare('UPDATE sucursales SET activa = :active WHERE id = :id');
+        $statement->execute(['active' => $active ? 1 : 0, 'id' => $id]);
+
+        return branch_store_find($pdo, $id);
+    });
 }

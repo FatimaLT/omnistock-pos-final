@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/checkout.php';
+require_once __DIR__ . '/config/checkout_rate_limit.php';
 
 if (!checkout_feature_enabled()) {
     http_response_code(404);
@@ -56,26 +57,38 @@ try {
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $now = time();
-    $recentAttempts = array_values(array_filter(
-        $_SESSION['checkout_attempts'] ?? [],
-        static fn(mixed $attempt): bool => is_int($attempt) && $attempt > $now - 600
-    ));
+    try {
+        if (!$pdo instanceof PDO) {
+            throw new RuntimeException('Checkout storage is unavailable.');
+        }
+        $ipLimit = checkout_record_ip_attempt($pdo, checkout_client_ip($_SERVER), $now);
+    } catch (PDOException | RuntimeException) {
+        error_log('OmniStock demo checkout: rate limit could not be enforced.');
+        http_response_code(503);
+        $errorMessage = 'El checkout no está disponible en este momento. Inténtalo más tarde.';
+        $ipLimit = null;
+    }
 
-    if (count($recentAttempts) >= 3) {
-        $_SESSION['checkout_attempts'] = $recentAttempts;
+    if ($ipLimit !== null && !$ipLimit['allowed']) {
         http_response_code(429);
-        $errorMessage = 'Se alcanzó el límite de intentos. Espera 10 minutos antes de volver a intentarlo.';
-    } else {
-        $recentAttempts[] = $now;
-        $_SESSION['checkout_attempts'] = $recentAttempts;
-        $submittedToken = $postString('csrf_token');
-
-        if (!hash_equals((string) $_SESSION['checkout_csrf'], $submittedToken)) {
-            $errorMessage = 'La sesión expiró. Actualiza la página e inténtalo nuevamente.';
-        } elseif ($postString('website') !== '') {
-            $errorMessage = 'No se pudo procesar la solicitud.';
+        header('Retry-After: ' . $ipLimit['retry_after']);
+        $errorMessage = 'Se alcanzó el límite de compras desde esta conexión. Espera antes de volver a intentarlo.';
+    } elseif ($ipLimit !== null) {
+        $sessionLimit = checkout_record_session_attempt($_SESSION['checkout_attempts'] ?? [], $now);
+        $_SESSION['checkout_attempts'] = $sessionLimit['attempts'];
+        if (!$sessionLimit['allowed']) {
+            http_response_code(429);
+            header('Retry-After: ' . $sessionLimit['retry_after']);
+            $errorMessage = 'Se alcanzó el límite de 3 intentos por sesión. Espera antes de volver a intentarlo.';
         } else {
-            $_SESSION['checkout_csrf'] = bin2hex(random_bytes(32));
+            $submittedToken = $postString('csrf_token');
+
+            if (!hash_equals((string) $_SESSION['checkout_csrf'], $submittedToken)) {
+                $errorMessage = 'La sesión expiró. Actualiza la página e inténtalo nuevamente.';
+            } elseif ($postString('website') !== '') {
+                $errorMessage = 'No se pudo procesar la solicitud.';
+            } else {
+                $_SESSION['checkout_csrf'] = bin2hex(random_bytes(32));
 
             try {
                 $company = checkout_validate_company($company);
@@ -221,8 +234,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                                 )) . ')'
                             );
                             $insertLink = $pdo->prepare(
-                                'INSERT INTO compra_usuarios (compra_id, usuario_id, rol)
-                                 VALUES (:purchase_id, :user_id, :role)'
+                                'INSERT INTO compra_usuarios (compra_id, usuario_id, rol, cleanup_protected)
+                                 VALUES (:purchase_id, :user_id, :role, 0)'
                             );
 
                             foreach ($roles as $index => $role) {
@@ -307,6 +320,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
     }
 }
+}
 
 $displayPrice = is_array($plan) ? number_format((float) $plan['precio'], 2, '.', ',') : '0.00';
 $csrfToken = (string) $_SESSION['checkout_csrf'];
@@ -362,17 +376,23 @@ $csrfToken = (string) $_SESSION['checkout_csrf'];
 
         <?php if ($temporaryCredentials !== []): ?>
           <h2 style="margin-top:24px">Compra demo completada</h2>
+          <p role="status">Compra completada: tus productos te llegaron. Las tres cuentas están listas.</p>
           <p>Guarda estas contraseñas ahora. Se muestran solo en esta respuesta y no se pueden recuperar desde el checkout.</p>
           <div class="demo-checkout-credentials">
             <?php foreach ($temporaryCredentials as $credential): ?>
               <article class="demo-checkout-credential">
-                <strong><?= $escape($credential['role']) ?></strong>
+                <strong><?= $escape(match ($credential['role']) {
+                    'admin' => 'Administrador',
+                    'vendedor' => 'Vendedor',
+                    'cliente' => 'Cliente',
+                    default => 'Cuenta',
+                }) ?></strong>
                 <code>Usuario: <?= $escape($credential['username']) ?></code>
                 <code>Contraseña temporal: <?= $escape($credential['password']) ?></code>
               </article>
             <?php endforeach; ?>
           </div>
-          <p class="demo-checkout-note">Estas cuentas tienen acceso a la aplicación. Comparte las credenciales únicamente con las personas autorizadas y cambia las contraseñas después de iniciar sesión.</p>
+          <p class="demo-checkout-note">Entrega: las credenciales se muestran aquí una sola vez; no se envía correo. Comparte las credenciales únicamente con las personas autorizadas y cambia las contraseñas después de iniciar sesión.</p>
           <a class="demo-checkout-button" href="login.php" style="display:inline-block;text-decoration:none">Ir al inicio de sesión</a>
         <?php else: ?>
           <form class="demo-checkout-form" method="post" autocomplete="off">

@@ -8,7 +8,9 @@
   const submit = document.querySelector('#review-submit');
   const count = document.querySelector('#reviews-count');
   const search = document.querySelector('#review-search');
-  if (!form || !list || !status || !comment || !submit || !search) return;
+  const branchSelect = document.querySelector('#review-branch');
+  const listHeading = document.querySelector('#review-list-heading');
+  if (!form || !list || !status || !comment || !submit || !search || !branchSelect || !listHeading) return;
 
   const basePath = document.querySelector('meta[name="app-base-path"]')?.content.replace(/\/+$/, '') || '';
   const satisfactionStorageKey = 'omnistock-satisfaction-responses';
@@ -16,10 +18,12 @@
   const priceLabels = { excelentes: 'Excelentes', buenos: 'Buenos', altos: 'Altos' };
   const ratingInputs = [...form.querySelectorAll('input[name="rating"]')];
   const selectedRating = () => form.querySelector('input[name="rating"]:checked')?.value || '';
+  const selectedBranchId = () => branchSelect.value;
   let reviews = [];
   let localSatisfaction = [];
   let databaseError = '';
   let storageError = '';
+  let reviewRequestId = 0;
 
   const readLocalSatisfaction = () => {
     try {
@@ -47,6 +51,10 @@
 
   const renderReviews = () => {
     const query = search.value.trim().toLocaleLowerCase('es-MX');
+    const selectedOption = branchSelect.selectedOptions[0];
+    listHeading.textContent = selectedBranchId()
+      ? `Reseñas: ${selectedOption?.textContent.trim() || 'sucursal'}`
+      : 'Reseñas generales anteriores';
     const allReviews = [...reviews, ...localSatisfaction]
       .sort((left, right) => new Date(right.updated_at || right.created_at).getTime() - new Date(left.updated_at || left.created_at).getTime());
     const visible = allReviews.filter((review) => {
@@ -69,37 +77,55 @@
     const characters = [...comment.value.trim()].length;
     counter.textContent = `${characters}/1000`;
     const validText = characters >= 10;
+    const validBranch = selectedBranchId() !== '';
     comment.setCustomValidity(validText ? '' : 'Escribe al menos 10 caracteres.');
     comment.setAttribute('aria-invalid', validText || !comment.value ? 'false' : 'true');
     feedback.classList.remove('error');
-    feedback.textContent = validText ? 'Gracias; tu comentario cumple con la longitud mínima.' : 'Escribe al menos 10 caracteres.';
-    return validText && selectedRating() !== '';
+    feedback.textContent = !validBranch
+      ? 'Selecciona una sucursal para publicar tu reseña.'
+      : validText ? 'Gracias; tu comentario cumple con la longitud mínima.' : 'Escribe al menos 10 caracteres.';
+    submit.disabled = !validBranch || !validText || selectedRating() === '';
+    return validBranch && validText && selectedRating() !== '';
   };
 
   const loadReviews = async () => {
+    const requestId = ++reviewRequestId;
+    const branchId = selectedBranchId();
     status.hidden = false;
     status.classList.remove('error');
     status.textContent = 'Cargando reseñas…';
     try {
-      const response = await fetch(`${basePath}/api/reviews.php`, { headers: { Accept: 'application/json' } });
+      const branchQuery = branchId
+        ? `?branch_id=${encodeURIComponent(branchId)}`
+        : '';
+      const response = await fetch(`${basePath}/api/reviews.php${branchQuery}`, { headers: { Accept: 'application/json' } });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'No se pudieron cargar las reseñas.');
+      if (requestId !== reviewRequestId || branchId !== selectedBranchId()) return;
       reviews = Array.isArray(payload.reviews) ? payload.reviews : [];
       databaseError = '';
     } catch (error) {
+      if (requestId !== reviewRequestId || branchId !== selectedBranchId()) return;
       databaseError = error.message || 'No fue posible consultar las reseñas.';
     }
     renderReviews();
   };
 
   comment.addEventListener('input', validate);
+  branchSelect.addEventListener('change', () => {
+    localSatisfaction = selectedBranchId() ? [] : readLocalSatisfaction();
+    renderReviews();
+    loadReviews();
+    validate();
+  });
   search.addEventListener('input', renderReviews);
   ratingInputs.forEach((input) => input.addEventListener('change', validate));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!validate()) {
       form.reportValidity();
-      if (!selectedRating()) ratingInputs[0].focus();
+    if (!selectedBranchId()) branchSelect.focus();
+    else if (!selectedRating()) ratingInputs[0].focus();
       else comment.focus();
       return;
     }
@@ -114,7 +140,11 @@
           'Content-Type': 'application/json',
           'X-CSRF-Token': form.elements.csrf_token.value,
         },
-        body: JSON.stringify({ rating: Number(selectedRating()), comment: comment.value.trim() }),
+        body: JSON.stringify({
+          branch_id: Number(selectedBranchId()),
+          rating: Number(selectedRating()),
+          comment: comment.value.trim(),
+        }),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'No se pudo guardar la reseña.');
@@ -134,7 +164,7 @@
   });
   window.addEventListener('storage', (event) => {
     if (event.key !== satisfactionStorageKey) return;
-    localSatisfaction = readLocalSatisfaction();
+    localSatisfaction = selectedBranchId() ? [] : readLocalSatisfaction();
     renderReviews();
   });
   validate();

@@ -3,6 +3,11 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/env.php';
 
+const AI_APPLICATION_MAX_MONTHLY_BUDGET_USD = 2.0;
+const AI_APPLICATION_MAX_REQUESTS_PER_USER_DAY = 10;
+const AI_MAX_OUTPUT_TOKENS = 300;
+const AI_REQUEST_TOKEN_RESERVATION_OVERHEAD = 1024;
+
 function ai_feature_enabled(): bool
 {
     return getenv('FEATURE_AI') === '1';
@@ -61,14 +66,16 @@ function ai_is_configured(?array $configuration = null): bool
         && is_float($configuration['monthly_budget_usd'])
         && is_finite($configuration['monthly_budget_usd'])
         && $configuration['monthly_budget_usd'] > 0
+        && $configuration['monthly_budget_usd'] <= AI_APPLICATION_MAX_MONTHLY_BUDGET_USD
         && is_int($configuration['max_requests_per_user_day'])
         && $configuration['max_requests_per_user_day'] > 0
+        && $configuration['max_requests_per_user_day'] <= AI_APPLICATION_MAX_REQUESTS_PER_USER_DAY
         && is_float($configuration['input_cost_per_mtok'])
         && is_finite($configuration['input_cost_per_mtok'])
-        && $configuration['input_cost_per_mtok'] >= 0
+        && $configuration['input_cost_per_mtok'] > 0
         && is_float($configuration['output_cost_per_mtok'])
         && is_finite($configuration['output_cost_per_mtok'])
-        && $configuration['output_cost_per_mtok'] >= 0
+        && $configuration['output_cost_per_mtok'] > 0
         && ai_http_transport_available();
 }
 
@@ -90,20 +97,65 @@ function ai_estimate_cost(int $inputTokens, int $outputTokens, float $inputCostP
         throw new InvalidArgumentException('El costo estimado está fuera del rango permitido.');
     }
 
-    return round(
-        $cost,
-        6
+    $roundedCost = ceil($cost * 1_000_000) / 1_000_000;
+    if (!is_finite($roundedCost)) {
+        throw new InvalidArgumentException('El costo estimado está fuera del rango permitido.');
+    }
+
+    return $roundedCost;
+}
+
+function ai_maximum_request_cost(
+    int $requestBytes,
+    int $maximumOutputTokens,
+    float $inputCostPerMtok,
+    float $outputCostPerMtok
+): float {
+    if ($requestBytes < 0 || $requestBytes > PHP_INT_MAX - AI_REQUEST_TOKEN_RESERVATION_OVERHEAD) {
+        throw new InvalidArgumentException('El tamaño de la solicitud para IA no es válido.');
+    }
+
+    return ai_estimate_cost(
+        $requestBytes + AI_REQUEST_TOKEN_RESERVATION_OVERHEAD,
+        $maximumOutputTokens,
+        $inputCostPerMtok,
+        $outputCostPerMtok
     );
 }
 
 function ai_budget_exhausted(float $monthlySpend, float $monthlyBudget): bool
 {
-    return $monthlyBudget <= 0 || $monthlySpend >= $monthlyBudget;
+    return !is_finite($monthlySpend)
+        || !is_finite($monthlyBudget)
+        || $monthlySpend < 0
+        || $monthlyBudget <= 0
+        || $monthlySpend >= $monthlyBudget;
+}
+
+function ai_budget_can_reserve(float $monthlySpend, float $reservedCost, float $monthlyBudget): bool
+{
+    if (
+        !is_finite($monthlySpend) ||
+        !is_finite($reservedCost) ||
+        !is_finite($monthlyBudget) ||
+        $monthlySpend < 0 ||
+        $reservedCost < 0 ||
+        $monthlyBudget <= 0 ||
+        $monthlyBudget > AI_APPLICATION_MAX_MONTHLY_BUDGET_USD ||
+        $monthlySpend >= $monthlyBudget
+    ) {
+        return false;
+    }
+
+    return $reservedCost <= $monthlyBudget - $monthlySpend;
 }
 
 function ai_rate_limited(int $dailyRequests, int $maximumRequests): bool
 {
-    return $maximumRequests <= 0 || $dailyRequests >= $maximumRequests;
+    return $dailyRequests < 0
+        || $maximumRequests <= 0
+        || $maximumRequests > AI_APPLICATION_MAX_REQUESTS_PER_USER_DAY
+        || $dailyRequests >= $maximumRequests;
 }
 
 function ai_sanitize_response(string $response): string
@@ -112,4 +164,76 @@ function ai_sanitize_response(string $response): string
     $withoutControls = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $withoutTags);
 
     return trim(mb_substr(is_string($withoutControls) ? $withoutControls : '', 0, 5000, 'UTF-8'));
+}
+
+function ai_local_client_recommendations(array $context): array
+{
+    $preferred = array_fill_keys($context['preferred_categories'] ?? [], true);
+    $recommendations = [];
+    foreach ($context['candidates'] ?? [] as $candidate) {
+        if (count($recommendations) >= 4) {
+            break;
+        }
+        $category = (string) ($candidate['category'] ?? 'General');
+        if ($preferred !== [] && !isset($preferred[$category])) {
+            continue;
+        }
+        $recommendations[] = [
+            'id' => (string) $candidate['id'],
+            'reason' => isset($preferred[$category])
+                ? 'Relacionado con una categoría de tus compras anteriores.'
+                : 'Producto disponible en el catálogo para descubrir.',
+        ];
+    }
+
+    if ($recommendations === []) {
+        foreach (array_slice($context['candidates'] ?? [], 0, 4) as $candidate) {
+            $recommendations[] = [
+                'id' => (string) $candidate['id'],
+                'reason' => 'Producto disponible en el catálogo para descubrir.',
+            ];
+        }
+    }
+
+    return $recommendations;
+}
+
+function ai_parse_client_recommendations(string $response, array $context): array
+{
+    $response = trim($response);
+    if (preg_match('/\A```(?:json)?\s*(.*?)\s*```\z/is', $response, $matches) === 1) {
+        $response = trim($matches[1]);
+    }
+    $decoded = json_decode($response, true);
+    if (!is_array($decoded) || !is_array($decoded['recommendations'] ?? null)) {
+        throw new RuntimeException('La respuesta de recomendaciones no tiene un formato válido.');
+    }
+
+    $candidates = [];
+    foreach ($context['candidates'] ?? [] as $candidate) {
+        $candidates[(string) $candidate['id']] = true;
+    }
+    $recommendations = [];
+    foreach ($decoded['recommendations'] as $recommendation) {
+        if (
+            !is_array($recommendation) ||
+            !is_string($recommendation['id'] ?? null) ||
+            !isset($candidates[$recommendation['id']]) ||
+            isset($recommendations[$recommendation['id']])
+        ) {
+            continue;
+        }
+        $reason = is_string($recommendation['reason'] ?? null)
+            ? ai_sanitize_response($recommendation['reason'])
+            : '';
+        $recommendations[$recommendation['id']] = [
+            'id' => $recommendation['id'],
+            'reason' => mb_substr($reason, 0, 180, 'UTF-8'),
+        ];
+        if (count($recommendations) >= 4) {
+            break;
+        }
+    }
+
+    return array_values($recommendations);
 }

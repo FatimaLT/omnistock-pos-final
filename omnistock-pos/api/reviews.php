@@ -5,6 +5,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/reviews.php';
 
 function reviews_json(array $payload, int $status = 200): void
 {
@@ -34,45 +35,54 @@ if ($method === 'POST') {
     if (!is_array($request) || !isset($_SESSION['reviews_csrf']) || !hash_equals($_SESSION['reviews_csrf'], $token)) {
         reviews_json(['error' => 'La sesión expiró. Actualiza la página e inténtalo nuevamente.'], 403);
     }
-
-    $ratingValue = $request['rating'] ?? null;
-    $rating = is_scalar($ratingValue) ? filter_var($ratingValue, FILTER_VALIDATE_INT) : false;
-    $commentValue = $request['comment'] ?? null;
-    $comment = is_string($commentValue) ? trim($commentValue) : '';
-    $characterCount = preg_match_all('/./us', $comment);
-    if ($rating === false || $rating < 1 || $rating > 5 || $characterCount === false || $characterCount < 10 || $characterCount > 1000) {
-        reviews_json(['error' => 'Selecciona de 1 a 5 estrellas y escribe un comentario de 10 a 1000 caracteres.'], 422);
+    try {
+        $submission = reviews_validate_submission(
+            $request['rating'] ?? null,
+            $request['comment'] ?? null,
+            $request['branch_id'] ?? null
+        );
+    } catch (InvalidArgumentException $exception) {
+        reviews_json(['error' => $exception->getMessage()], 422);
     }
 }
 
 try {
     $pdo = database_connection();
     if ($method === 'GET') {
-        $statement = $pdo->query(
-            'SELECT autor AS author, calificacion AS rating, comentario AS comment,
-                    creada_en AS created_at, actualizada_en AS updated_at
-             FROM resenas ORDER BY actualizada_en DESC LIMIT 30'
-        );
-        reviews_json(['reviews' => $statement->fetchAll()]);
+        $branchIdValue = $_GET['branch_id'] ?? null;
+        if ($branchIdValue === null || $branchIdValue === '') {
+            $branchId = null;
+        } else {
+            $branchId = filter_var($branchIdValue, FILTER_VALIDATE_INT);
+            if ($branchId === false || $branchId < 1) {
+                reviews_json(['error' => 'La sucursal seleccionada no es válida.'], 422);
+            }
+        }
+        $response = ['reviews' => reviews_list_for_branch($pdo, $branchId)];
+        if ($branchId !== null) {
+            $summary = reviews_branch_summaries($pdo, [$branchId])[$branchId];
+            $response['summary'] = [
+                'average_rating' => $summary['average_rating'],
+                'review_count' => $summary['review_count'],
+            ];
+        }
+        reviews_json($response);
     }
 
-    $statement = $pdo->prepare(
-        'INSERT INTO resenas (usuario_id, autor, calificacion, comentario)
-         VALUES (:user_id, :author, :rating, :comment)
-         ON DUPLICATE KEY UPDATE autor = :update_author, calificacion = :update_rating,
-             comentario = :update_comment, actualizada_en = CURRENT_TIMESTAMP'
+    reviews_save_for_branch(
+        $pdo,
+        $user['id'],
+        $user['username'],
+        $submission['rating'],
+        $submission['comment'],
+        $submission['branch_id']
     );
-    $statement->execute([
-        'user_id' => $user['id'],
-        'author' => substr($user['username'], 0, 80),
-        'rating' => $rating,
-        'comment' => $comment,
-        'update_author' => substr($user['username'], 0, 80),
-        'update_rating' => $rating,
-        'update_comment' => $comment,
-    ]);
     reviews_json(['success' => true, 'message' => 'Tu reseña se guardó correctamente.']);
-} catch (Throwable $exception) {
-    error_log('OmniStock reviews API: ' . $exception->getMessage());
+} catch (InvalidArgumentException $exception) {
+    reviews_json(['error' => $exception->getMessage()], 422);
+} catch (OutOfBoundsException $exception) {
+    reviews_json(['error' => $exception->getMessage()], 404);
+} catch (PDOException | RuntimeException) {
+    error_log('OmniStock reviews API: database operation failed.');
     reviews_json(['error' => 'No se pudieron procesar las reseñas. Intenta nuevamente más tarde.'], 500);
 }

@@ -19,8 +19,9 @@
 .rating-options input:focus-visible + label { outline: 2px solid #22d3ee; outline-offset: 3px; border-radius: 3px; }
 .rating-field small, .feature-disclaimer { color: #75859a; font-size: 9px; }
 .feature-field { display: grid; gap: 7px; }
-.feature-field textarea { width: 100%; min-height: 105px; padding: 10px; resize: vertical; border: 1px solid rgba(148, 163, 184, .16); border-radius: 7px; outline: 0; color: #e1eaf4; background: rgba(8, 15, 28, .46); font: 400 11px/1.5 var(--font); }
-.feature-field textarea:focus { border-color: rgba(6, 182, 212, .55); box-shadow: 0 0 0 3px rgba(6, 182, 212, .08); }
+.feature-field textarea, .feature-field select { width: 100%; padding: 10px; border: 1px solid rgba(148, 163, 184, .16); border-radius: 7px; outline: 0; color: #e1eaf4; background: rgba(8, 15, 28, .46); font: 400 11px/1.5 var(--font); }
+.feature-field textarea { min-height: 105px; resize: vertical; }
+.feature-field textarea:focus, .feature-field select:focus { border-color: rgba(6, 182, 212, .55); box-shadow: 0 0 0 3px rgba(6, 182, 212, .08); }
 .feature-field textarea[aria-invalid="true"] { border-color: rgba(248, 113, 113, .58); }
 .form-meta { display: flex; justify-content: space-between; gap: 10px; color: #8290a6; font-size: 9px; }
 .form-meta .error { color: #fca5a5; }
@@ -60,6 +61,11 @@
 .branch-address-card a { display: inline-flex; width: fit-content; align-items: center; gap: 5px; margin-top: 3px; color: var(--accent, #80b7ff); font-size: 9px; font-weight: 600; text-decoration: none; }
 .branch-address-card a:hover { color: #4788ff; text-decoration: underline; }
 .branch-address-card a:focus-visible { outline: 2px solid #4788ff; outline-offset: 3px; border-radius: 2px; }
+.branch-review-leaf { display: grid; gap: 5px; margin-top: 5px; padding: 9px; border: 1px solid rgba(52, 211, 153, .24); border-radius: 8px; background: rgba(16, 185, 129, .06); }
+.branch-review-leaf > strong { color: #6ee7b7; font-size: 9px; }
+.branch-review-leaf p, .branch-review-leaf li { margin: 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
+.branch-review-leaf ul { display: grid; grid-template-columns: 1fr; gap: 4px; margin: 0; padding-left: 12px; list-style: disc; }
+.branch-review-leaf li span { color: #fbbf24; font-weight: 700; }
 .map-status { margin: 12px 0 0; }
 .summary-heading { align-items: center; }
 .summary-heading .secondary-button { min-height: 36px; }

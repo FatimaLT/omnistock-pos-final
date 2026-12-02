@@ -84,7 +84,7 @@ try {
     $pdo = database_connection();
     if ($method === 'GET') {
         branches_json([
-            'branches' => branch_store_list($pdo, $user['role'] === 'admin'),
+            'branches' => branch_store_list($pdo),
         ]);
     }
 
@@ -110,6 +110,13 @@ try {
     }
 
     branches_json(['branch' => branch_store_update($pdo, $id, $data)]);
+} catch (BranchDuplicateException $exception) {
+    branches_json([
+        'error' => $exception->getMessage(),
+        'existing_branch_id' => (int) $exception->existingBranch['id'],
+        'existing_branch_active' => (bool) $exception->existingBranch['active'],
+        'can_reactivate_existing' => !(bool) $exception->existingBranch['active'],
+    ], 409);
 } catch (InvalidArgumentException $exception) {
     branches_json(['error' => $exception->getMessage()], 422);
 } catch (OutOfBoundsException $exception) {
@@ -117,4 +124,6 @@ try {
 } catch (PDOException $exception) {
     error_log('OmniStock branches API: ' . $exception->getMessage());
     branches_json(['error' => 'No se pudo completar la operación de sucursales.'], 500);
+} catch (RuntimeException $exception) {
+    branches_json(['error' => $exception->getMessage()], 503);
 }

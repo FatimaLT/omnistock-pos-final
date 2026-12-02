@@ -16,6 +16,7 @@ if (!isset($_SESSION['branches_csrf'])) {
 }
 $errorMessage = '';
 $successMessage = '';
+$duplicateBranch = null;
 $pdo = database_connection();
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -49,11 +50,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 throw new InvalidArgumentException('La acción solicitada no es válida.');
             }
             $_SESSION['branches_csrf'] = bin2hex(random_bytes(32));
+        } catch (BranchDuplicateException $exception) {
+            $errorMessage = $exception->getMessage();
+            if (!$exception->existingBranch['active']) {
+                $duplicateBranch = $exception->existingBranch;
+            }
         } catch (InvalidArgumentException | OutOfBoundsException $exception) {
             $errorMessage = $exception->getMessage();
         } catch (PDOException $exception) {
             error_log('OmniStock branch administration: ' . $exception->getMessage());
             $errorMessage = 'No se pudo guardar la sucursal. Revisa la conexión a la base de datos.';
+        } catch (RuntimeException $exception) {
+            $errorMessage = $exception->getMessage();
         }
     }
 }
@@ -102,7 +110,18 @@ $csrfToken = (string) $_SESSION['branches_csrf'];
         <section class="feature-heading">
           <div><p class="eyebrow">UBICACIONES</p><h1>Administrar sucursales</h1><p>Agrega ubicaciones, corrige sus datos y controla cuáles aparecen en el mapa.</p></div>
         </section>
-        <?php if ($errorMessage !== ''): ?><div class="feature-alert error" role="alert"><?= $escape($errorMessage) ?></div><?php endif; ?>
+        <?php if ($errorMessage !== ''): ?>
+          <div class="feature-alert error" role="alert"><?= $escape($errorMessage) ?></div>
+          <?php if ($duplicateBranch !== null): ?>
+            <form method="post" class="branch-reactivate-offer">
+              <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+              <input type="hidden" name="action" value="status">
+              <input type="hidden" name="id" value="<?= $escape($duplicateBranch['id']) ?>">
+              <input type="hidden" name="active" value="1">
+              <button class="secondary-button" type="submit">Reactivar sucursal existente</button>
+            </form>
+          <?php endif; ?>
+        <?php endif; ?>
         <?php if ($successMessage !== ''): ?><div class="feature-alert success" role="status"><?= $escape($successMessage) ?></div><?php endif; ?>
         <div class="branch-admin-grid">
           <section class="feature-card">
