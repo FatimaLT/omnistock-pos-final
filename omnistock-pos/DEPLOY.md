@@ -31,21 +31,28 @@ El checkout del Plan 3 registros es solo demostrativo: no integra un proveedor, 
 
 ## Migraciones
 
-Las migraciones aditivas v1–v10 se ejecutan automáticamente cuando la aplicación establece su primera conexión a la base de datos —normalmente durante el primer login después del deploy—, **no durante el despliegue en Render**. La inicialización usa el lock de esquema existente. No ejecutes DDL manualmente en Railway.
+Las migraciones aditivas v1–v10 se ejecutan automáticamente cuando la aplicación establece su primera conexión a la base de datos —normalmente durante el primer login después del deploy—, **no durante el despliegue en Render**. Las migraciones v7–v10 también corren en esa primera conexión, no durante el deploy. La inicialización usa el lock de esquema existente. No ejecutes DDL manualmente en Railway.
 
 ## Checklist obligatorio antes del push
 
 1. Crea y confirma un respaldo o snapshot reciente de la base de Railway. No continúes si no hay una copia recuperable.
-2. En la consola de Railway, ejecuta las consultas siguientes y conserva/pega la salida completa para revisión:
+2. En la consola de Railway, ejecuta las consultas de solo lectura de [`scripts/railway-preflight.sql`](./scripts/railway-preflight.sql). Conserva y pega la salida completa para revisión, sin credenciales.
+3. Interpreta `tipo_usuario` junto con las versiones registradas:
 
-   ```sql
-   SELECT version FROM omnistock_schema_migrations ORDER BY version;
-   SHOW COLUMNS FROM usuarios LIKE 'tipo_usuario';
-   ```
+   | Estado observado | Decisión |
+   |---|---|
+   | Versiones 1–6 y `tipo_usuario` es `ENUM('vendedor','admin')`, `Null = NO`, `Default = vendedor` | Continuar con el preflight. La migración v7 puede agregar el rol cliente. |
+   | Versión 7 presente y `tipo_usuario` incluye `cliente` | Continuar; esa es la definición esperada después de la migración v7. |
+   | Tabla `omnistock_schema_migrations` ausente | Tratar como base nueva; continuar únicamente después de confirmar un respaldo/snapshot y revisar que las consultas restantes correspondan al esquema esperado. |
+   | Sin versión 7 y `tipo_usuario` tiene otro tipo, permite `NULL` o no tiene `Default = vendedor` | **DETENERSE y reportar**. No modificar Railway a ciegas. |
 
-3. Confirma que `tipo_usuario` reporta exactamente `ENUM('vendedor','admin')`, `Null = NO` y `Default = vendedor`. Si falta la tabla de migraciones, la columna no existe o cualquier valor difiere, **detente y reporta el resultado**. No alteres Railway a ciegas.
+   Si la versión 7 está registrada pero `tipo_usuario` no incluye `cliente`, detente y reporta también. La validación estricta del esquema original de v7 solo aplica cuando la versión 7 aún no está registrada.
 4. Comprueba que no hay claves reales versionadas en el repositorio. Si aparece una coincidencia, no la pegues en el chat ni la registres en una captura; detén el release y rota la clave expuesta.
-5. Espera la revisión explícita del resultado de Railway antes de autorizar el push. Esta guía no autoriza publicar cambios.
+5. Espera la revisión explícita del respaldo y de la salida de Railway, y la autorización explícita del usuario antes de publicar. El comando de publicación, que no debe ejecutarse hasta recibir esa autorización, es:
+
+   ```powershell
+   git push origin main
+   ```
 
 ## Checklist después del deploy
 
