@@ -8,6 +8,16 @@ function checkout_feature_enabled(): bool
     return getenv('FEATURE_CHECKOUT') === '1';
 }
 
+function checkout_validate_company(string $company): string
+{
+    $company = trim($company);
+    if ($company === '' || mb_strlen($company, 'UTF-8') > 160) {
+        throw new InvalidArgumentException('Ingresa el nombre de la empresa (máximo 160 caracteres).');
+    }
+
+    return $company;
+}
+
 function checkout_plan_price(): string
 {
     $configuredPrice = getenv('CHECKOUT_PLAN_PRICE');

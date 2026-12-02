@@ -78,9 +78,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $_SESSION['checkout_csrf'] = bin2hex(random_bytes(32));
 
             try {
-                if ($company === '' || strlen($company) > 640) {
-                    throw new InvalidArgumentException('Ingresa el nombre de la empresa (máximo 160 caracteres).');
-                }
+                $company = checkout_validate_company($company);
                 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
                     throw new InvalidArgumentException('Ingresa un correo válido de hasta 190 caracteres.');
                 }

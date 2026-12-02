@@ -35,6 +35,24 @@ $withEnvironment = static function (array $values, callable $check): void {
 };
 
 $checks = [
+    'validates company length by UTF-8 characters' => static function (): void {
+        $asciiCompany = str_repeat('A', 160);
+        $accentedCompany = str_repeat('á', 160);
+        if (
+            checkout_validate_company($asciiCompany) !== $asciiCompany ||
+            checkout_validate_company($accentedCompany) !== $accentedCompany
+        ) {
+            throw new RuntimeException('Company names up to 160 UTF-8 characters should be accepted.');
+        }
+
+        try {
+            checkout_validate_company(str_repeat('A', 161));
+        } catch (InvalidArgumentException) {
+            return;
+        }
+
+        throw new RuntimeException('Company names longer than 160 UTF-8 characters must be rejected.');
+    },
     'validates exactly three unique checkout usernames' => static function (): void {
         $usernames = checkout_validate_usernames(['admin.demo', 'seller_demo', 'client-01']);
         if ($usernames !== ['admin.demo', 'seller_demo', 'client-01']) {
