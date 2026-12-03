@@ -59,6 +59,7 @@ $orderToken = $escape($_SESSION['store_order_token']);
     data-base-path="<?= $base ?>"
     data-catalog-url="<?= $base ?>/api/products.php"
     data-orders-url="<?= $base ?>/api/client-orders.php"
+    data-order-ticket-url="<?= $base ?>/client-order-ticket.php"
     data-pickup-url="<?= $base ?>/api/pickup-points.php"
     data-notifications-url="<?= $base ?>/api/client-notifications.php"
     data-reviews-url="<?= $base ?>/api/store-reviews.php"
@@ -415,8 +416,9 @@ $orderToken = $escape($_SESSION['store_order_token']);
         <p class="store-confirmation-copy" id="store-confirmation-copy"></p>
         <div class="store-confirmation-folio"><span>Folio de pedido</span><strong id="store-confirmation-folio"></strong></div>
         <div class="store-confirmation-lines" id="store-confirmation-lines"></div>
-        <div class="store-confirmation-total"><span>Total demo</span><strong id="store-confirmation-total"></strong></div>
+        <div class="store-confirmation-total"><span>Total</span><strong id="store-confirmation-total"></strong></div>
         <div class="store-confirmation-payment" id="store-confirmation-payment"></div>
+        <a class="store-secondary-button store-order-ticket-link" id="store-confirmation-ticket" target="_blank" rel="noopener" hidden>Ver / imprimir ticket</a>
         <button class="store-secondary-button store-full-button" id="store-confirmation-track" type="button">Ver dónde estará mi pedido</button>
         <button class="store-primary-button store-full-button" id="store-continue-shopping" type="button">Seguir comprando</button>
       </dialog>

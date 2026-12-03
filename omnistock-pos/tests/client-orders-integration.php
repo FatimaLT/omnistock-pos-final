@@ -136,6 +136,7 @@ $productId = null;
 $triggerName = '';
 $productMap = [];
 $baseUrl = '';
+$ticketUrl = '';
 $userOne = null;
 $userTwo = null;
 $userRateDaily = null;
@@ -229,6 +230,7 @@ try {
     }
 
     $baseUrl = 'http://127.0.0.1:' . $serverPort . '/api/client-orders.php';
+    $ticketUrl = 'http://127.0.0.1:' . $serverPort . '/client-order-ticket.php';
     $initialStock = static function () use ($pdo, $productMap, $productId): int {
         $query = $pdo->prepare(
             'SELECT ' . product_catalog_identifier($productMap['stock']) . '
@@ -475,6 +477,8 @@ try {
         $storedOrderQuery->execute(['order_id' => $orderId]);
         $storedOrder = $storedOrderQuery->fetch(PDO::FETCH_ASSOC);
         $userOne['token'] = (string) ($response['json']['order_token'] ?? '');
+        $userOne['order_id'] = $orderId;
+        $userOne['order_folio'] = (string) ($response['json']['order']['folio'] ?? '');
         if (
             $response['status'] !== 200 ||
             ($response['json']['order']['subtotal'] ?? null) !== 200 ||
@@ -497,6 +501,29 @@ try {
             $storedOrder['pagado_en'] !== null
         ) {
             throw new RuntimeException('Cash order totals, payment status or stock were not persisted correctly.');
+        }
+    });
+
+    $run('prints the saved order total only for its owning client', static function () use (
+        $request,
+        $ticketUrl,
+        $userOne,
+        $userTwo
+    ): void {
+        $orderId = (int) ($userOne['order_id'] ?? 0);
+        $folio = (string) ($userOne['order_folio'] ?? '');
+        $ownTicket = $request($ticketUrl . '?id=' . $orderId, 'GET', $userOne['id']);
+        $otherClientTicket = $request($ticketUrl . '?id=' . $orderId, 'GET', $userTwo['id']);
+        if (
+            $orderId < 1 ||
+            $folio === '' ||
+            $ownTicket['status'] !== 200 ||
+            !str_contains($ownTicket['body'], $folio) ||
+            !str_contains($ownTicket['body'], '$232.00') ||
+            $otherClientTicket['status'] !== 404 ||
+            str_contains($otherClientTicket['body'], '$232.00')
+        ) {
+            throw new RuntimeException('The web order ticket was not rendered or was exposed to another client.');
         }
     });
 

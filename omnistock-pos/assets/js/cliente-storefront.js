@@ -4,6 +4,7 @@ const storeRoot = document.querySelector('#store-app');
 if (storeRoot) {
   const catalogUrl = storeRoot.dataset.catalogUrl;
   const ordersUrl = storeRoot.dataset.ordersUrl;
+  const orderTicketUrl = storeRoot.dataset.orderTicketUrl;
   const pickupUrl = storeRoot.dataset.pickupUrl;
   const notificationsUrl = storeRoot.dataset.notificationsUrl;
   const reviewsUrl = storeRoot.dataset.reviewsUrl;
@@ -64,6 +65,12 @@ if (storeRoot) {
 
   function formatCents(cents) {
     return currency.format(cents / 100);
+  }
+
+  function orderTicketHref(order) {
+    const id = Number(order?.id);
+    if (!orderTicketUrl || !Number.isSafeInteger(id) || id < 1) return '';
+    return `${orderTicketUrl}?id=${encodeURIComponent(String(id))}`;
   }
 
   async function readJsonResponse(response) {
@@ -1148,7 +1155,20 @@ if (storeRoot) {
       track.className = 'store-secondary-button';
       track.textContent = 'Ver seguimiento';
       track.addEventListener('click', () => openTracking(order));
-      card.append(head, items, total, payment, track);
+      const actions = document.createElement('div');
+      actions.className = 'store-order-actions';
+      actions.append(track);
+      const ticketHref = orderTicketHref(order);
+      if (ticketHref) {
+        const ticket = document.createElement('a');
+        ticket.className = 'store-secondary-button store-order-ticket-link';
+        ticket.href = ticketHref;
+        ticket.target = '_blank';
+        ticket.rel = 'noopener';
+        ticket.textContent = 'Ver / imprimir ticket';
+        actions.append(ticket);
+      }
+      card.append(head, items, total, payment, actions);
       list.append(card);
     }
   }
@@ -1438,6 +1458,13 @@ if (storeRoot) {
       `Pedido por ${formatCents(Math.round(Number(order.total) * 100))}. ${paymentCopy}`;
     byId('store-confirmation-folio').textContent = order.folio || '';
     byId('store-confirmation-total').textContent = formatCents(Math.round(Number(order.total) * 100));
+    const ticketLink = byId('store-confirmation-ticket');
+    const ticketHref = orderTicketHref(order);
+    if (ticketLink) {
+      ticketLink.hidden = !ticketHref;
+      if (ticketHref) ticketLink.href = ticketHref;
+      else ticketLink.removeAttribute('href');
+    }
     const lines = byId('store-confirmation-lines');
     lines.replaceChildren();
     for (const item of Array.isArray(order.items) ? order.items : []) {

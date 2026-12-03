@@ -397,6 +397,9 @@ body.storefront-body .store-search button:hover { transform: translateY(-1px); b
 .store-order-status { padding: 5px 8px; border-radius: 99px; color: #176b4b; background: #e8f7ef; font-size: 10px; font-weight: 700; }
 .store-order-items { display: grid; gap: 6px; margin: 12px 0; padding-top: 11px; border-top: 1px solid #e9eef4; color: #64748a; font-size: 11px; }
 .store-order-total { display: flex; justify-content: space-between; color: #34465f; font-size: 12px; font-weight: 750; }
+.store-order-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.store-order-ticket-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.store-order-ticket-link[hidden] { display: none; }
 .store-orders-error { color: #a52c25; font-size: 12px; }
 
 .store-confirmation-dialog { width: min(485px, calc(100vw - 28px)); padding: 28px; text-align: center; }
@@ -410,6 +413,7 @@ body.storefront-body .store-search button:hover { transform: translateY(-1px); b
 .store-confirmation-line { display: flex; justify-content: space-between; gap: 12px; color: #687890; font-size: 11px; }
 .store-confirmation-total { display: flex; justify-content: space-between; margin: 14px 0 18px; padding-top: 13px; border-top: 1px solid #e8edf4; color: #41536c; font-size: 13px; font-weight: 700; }
 .store-confirmation-total strong { color: #1a2e47; font-size: 19px; }
+.store-confirmation-dialog .store-order-ticket-link { width: 100%; margin-bottom: 8px; }
 
 body.storefront-body :focus-visible { outline: 3px solid rgba(23, 105, 224, .38); outline-offset: 3px; }
 
