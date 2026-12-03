@@ -198,6 +198,18 @@ function ai_local_client_recommendations(array $context): array
     return $recommendations;
 }
 
+function ai_client_offer_fallback(array $context, string $reason): array
+{
+    return [
+        'payload' => [
+            'recommendations' => ai_local_client_recommendations($context),
+            'source' => 'catalog',
+            'message' => $reason,
+        ],
+        'status' => 200,
+    ];
+}
+
 function ai_parse_client_recommendations(string $response, array $context): array
 {
     $response = trim($response);

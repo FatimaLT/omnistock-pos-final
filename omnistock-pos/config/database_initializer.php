@@ -18,6 +18,7 @@ function omni_table_columns(PDO $pdo, string $table): array
         'pedido_detalle',
         'notificaciones_cliente',
         'encuestas_pedido',
+        'resenas_tienda',
     ];
     if (!in_array($table, $allowedTables, true)) {
         throw new InvalidArgumentException('Tabla de migración no permitida.');
@@ -1010,6 +1011,93 @@ function initialize_database_schema(PDO $pdo): void
                 KEY idx_encuestas_pedido_usuario_fecha (usuario_id, creada_en)
             ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
         );
+
+        $storeExperienceMigration = $pdo->prepare(
+            'SELECT 1 FROM omnistock_schema_migrations WHERE version = 16'
+        );
+        $storeExperienceMigration->execute();
+        if ($storeExperienceMigration->fetchColumn() === false) {
+            omni_ensure_column(
+                $pdo,
+                'encuestas_pedido',
+                'tiempo_espera',
+                "ENUM('rapido','adecuado','lento') NULL"
+            );
+            omni_ensure_column(
+                $pdo,
+                'encuestas_pedido',
+                'condicion_productos',
+                "ENUM('excelente','aceptable','danada') NULL"
+            );
+            omni_ensure_column($pdo, 'encuestas_pedido', 'recomendaria', 'TINYINT UNSIGNED NULL');
+            omni_ensure_column($pdo, 'encuestas_pedido', 'motivos', "VARCHAR(500) NOT NULL DEFAULT ''");
+
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS resenas_tienda (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    pedido_id BIGINT UNSIGNED NOT NULL,
+                    usuario_id BIGINT UNSIGNED NOT NULL,
+                    autor VARCHAR(80) NOT NULL DEFAULT 'Cliente verificado',
+                    calificacion TINYINT UNSIGNED NOT NULL,
+                    comentario VARCHAR(1000) NOT NULL,
+                    estado ENUM('pendiente','publicada','rechazada') NOT NULL DEFAULT 'pendiente',
+                    creada_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    actualizada_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id),
+                    UNIQUE KEY uq_resenas_tienda_pedido (pedido_id),
+                    KEY idx_resenas_tienda_estado_fecha (estado, creada_en),
+                    KEY idx_resenas_tienda_usuario_fecha (usuario_id, creada_en)
+                ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            );
+
+            $storeReviewColumns = omni_table_columns($pdo, 'resenas_tienda');
+            foreach ([
+                'id',
+                'pedido_id',
+                'usuario_id',
+                'autor',
+                'calificacion',
+                'comentario',
+                'estado',
+                'creada_en',
+                'actualizada_en',
+            ] as $requiredColumn) {
+                if (!isset($storeReviewColumns[$requiredColumn])) {
+                    throw new RuntimeException('El esquema de reseñas de tienda está incompleto.');
+                }
+            }
+
+            $storeReviewIndexes = omni_table_indexes($pdo, 'resenas_tienda');
+            foreach ([
+                'uq_resenas_tienda_pedido' => [true, ['pedido_id']],
+                'idx_resenas_tienda_estado_fecha' => [false, ['estado', 'creada_en']],
+                'idx_resenas_tienda_usuario_fecha' => [false, ['usuario_id', 'creada_en']],
+            ] as $indexName => [$unique, $indexColumns]) {
+                if (isset($storeReviewIndexes[$indexName])) {
+                    if (
+                        $storeReviewIndexes[$indexName]['unique'] !== $unique ||
+                        $storeReviewIndexes[$indexName]['columns'] !== $indexColumns
+                    ) {
+                        throw new RuntimeException('Un índice de reseñas de tienda tiene una definición incompatible.');
+                    }
+                    continue;
+                }
+
+                $quotedColumns = implode(
+                    ', ',
+                    array_map(
+                        static fn(string $column): string => '`' . str_replace('`', '``', $column) . '`',
+                        $indexColumns
+                    )
+                );
+                $pdo->exec(
+                    'CREATE ' . ($unique ? 'UNIQUE ' : '') . 'INDEX `' . $indexName .
+                    '` ON `resenas_tienda` (' . $quotedColumns . ')'
+                );
+            }
+
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (16)');
+        }
 
         omni_seed_configured_users($pdo);
         $initialized = true;

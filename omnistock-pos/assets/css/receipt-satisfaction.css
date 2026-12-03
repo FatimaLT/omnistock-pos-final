@@ -64,6 +64,22 @@
   transition: border-color .16s ease, color .16s ease, background .16s ease, transform .16s ease;
 }
 
+.store-satisfaction .satisfaction-nps {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.store-satisfaction .satisfaction-nps label {
+  min-width: 0;
+  flex: initial;
+}
+
+.store-satisfaction .satisfaction-nps label span {
+  min-height: 34px;
+  padding: 0 2px;
+}
+
 .receipt-satisfaction .satisfaction-choices label:hover span { border-color: #80b7ff; transform: translateY(-1px); }
 .receipt-satisfaction .satisfaction-choices input:checked + span { border-color: #4788ff; color: #080d19; background: rgba(128, 183, 255, .18); }
 .receipt-satisfaction .satisfaction-choices input:focus-visible + span,
@@ -116,6 +132,8 @@
   .receipt-satisfaction-section { width: calc(100% - 24px); }
   .receipt-satisfaction .pos-satisfaction-form { gap: 15px; padding: 15px; }
   .receipt-satisfaction .satisfaction-choices label { flex-basis: calc(50% - 8px); }
+  .store-satisfaction .satisfaction-nps { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .store-satisfaction .satisfaction-nps label { flex-basis: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

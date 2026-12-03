@@ -20,8 +20,9 @@ $featureActive = static fn(string $name): string => $activeFeature === $name ? '
   <link rel="stylesheet" href="<?= $featureEscape($appBasePath) ?>/assets/css/advanced-features.css">
   <link rel="stylesheet" href="<?= $featureEscape($appBasePath) ?>/assets/css/theme-toggle.css">
   <link rel="stylesheet" href="<?= $featureEscape($appBasePath) ?>/assets/css/premium-admin.css">
+  <?php if ($activeFeature === 'store-operations'): ?><link rel="stylesheet" href="<?= $featureEscape($appBasePath) ?>/assets/css/store-operations.css"><?php endif; ?>
 </head>
-<body class="admin-page<?= in_array($activeFeature, ['map', 'summary'], true) ? ' omni-premium-admin' : '' ?>">
+<body class="admin-page<?= in_array($activeFeature, ['map', 'summary', 'store-operations'], true) ? ' omni-premium-admin' : '' ?>">
   <div class="admin-shell">
     <aside class="admin-sidebar">
       <a class="brand admin-brand" href="<?= $featureEscape($appBasePath) ?>/index.php" aria-label="OmniStock, ir al punto de venta"><span class="brand-mark">O</span><span class="brand-name">omni<span>stock</span><small>POS ENGINE</small></span></a>
@@ -32,6 +33,7 @@ $featureActive = static fn(string $name): string => $activeFeature === $name ? '
         <a class="admin-nav-link<?= $featureActive('map') ?>" href="<?= $featureEscape($appBasePath) ?>/mapa-sucursales.php" aria-label="Mapa de sucursales"<?= $activeFeature === 'map' ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Mapa de sucursales</span></a>
         <?php if ($user['role'] === 'admin'): ?>
           <a class="admin-nav-link<?= $featureActive('summary') ?>" href="<?= $featureEscape($appBasePath) ?>/admin/sucursal-resumen.php" aria-label="Resumen de sucursales"<?= $activeFeature === 'summary' ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 14.8 8.7l6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg><span>Resumen de sucursales</span></a>
+          <a class="admin-nav-link<?= $featureActive('store-operations') ?>" href="<?= $featureEscape($appBasePath) ?>/admin/tienda-operaciones.php" aria-label="Operación de tienda"<?= $activeFeature === 'store-operations' ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg><span>Operación de tienda</span></a>
           <?php if (branch_admin_enabled()): ?>
             <a class="admin-nav-link<?= $featureActive('branches') ?>" href="<?= $featureEscape($appBasePath) ?>/admin/sucursales.php" aria-label="Administrar sucursales"<?= $activeFeature === 'branches' ? ' aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V8l8-5 8 5v12"/><path d="M9 20v-6h6v6"/></svg><span>Sucursales</span></a>
           <?php endif; ?>

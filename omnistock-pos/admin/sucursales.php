@@ -93,6 +93,7 @@ $csrfToken = (string) $_SESSION['branches_csrf'];
         <a class="admin-nav-link" href="index.php"><span>Catálogo</span></a>
         <a class="admin-nav-link" href="reports.php"><span>Reportes</span></a>
         <a class="admin-nav-link" href="sucursal-resumen.php"><span>Resumen de sucursales</span></a>
+        <a class="admin-nav-link" href="tienda-operaciones.php"><span>Operación de tienda</span></a>
         <a class="admin-nav-link selected" href="sucursales.php" aria-current="page"><span>Administrar sucursales</span></a>
         <a class="admin-nav-link" href="messages.php"><span>Mensajería</span></a>
         <a class="admin-nav-link" href="users.php"><span>Usuarios</span></a>

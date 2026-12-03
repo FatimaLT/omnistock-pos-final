@@ -1,0 +1,154 @@
+.store-ops-heading {
+  align-items: flex-end;
+}
+
+.store-ops-state {
+  margin: 0 0 1rem;
+  color: var(--muted, #64748b);
+}
+
+.store-ops-error {
+  margin-bottom: 1rem;
+}
+
+.store-ops-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.store-ops-metric {
+  min-width: 0;
+  padding: 1.1rem;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 16px;
+  background: var(--surface, #fff);
+}
+
+.store-ops-metric small,
+.store-ops-metric span {
+  display: block;
+  color: var(--muted, #64748b);
+}
+
+.store-ops-metric small {
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+
+.store-ops-metric strong {
+  display: block;
+  margin: .55rem 0 .25rem;
+  color: var(--text, #0f172a);
+  font-size: 1.55rem;
+}
+
+.store-ops-briefing,
+.store-ops-orders,
+.store-ops-reviews {
+  margin-top: 1.25rem;
+}
+
+.store-ops-table-wrap {
+  overflow-x: auto;
+}
+
+.store-ops-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.store-ops-table th,
+.store-ops-table td {
+  padding: .8rem .65rem;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.store-ops-table th {
+  color: var(--muted, #64748b);
+  font-size: .72rem;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.store-ops-table td {
+  color: var(--text, #0f172a);
+}
+
+.store-ops-status {
+  display: inline-flex;
+  padding: .3rem .55rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: .78rem;
+  font-weight: 700;
+}
+
+.store-ops-status.is-ready,
+.store-ops-status.is-published {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.store-ops-status.is-rejected {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.store-ops-row-action {
+  white-space: nowrap;
+}
+
+.store-ops-review-list {
+  display: grid;
+  gap: .85rem;
+}
+
+.store-ops-review {
+  padding: 1rem;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 14px;
+}
+
+.store-ops-review-header,
+.store-ops-review-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.store-ops-review p {
+  margin: .65rem 0;
+  overflow-wrap: anywhere;
+}
+
+.store-ops-review small {
+  color: var(--muted, #64748b);
+}
+
+.store-ops-review-actions {
+  justify-content: flex-start;
+  margin-top: .8rem;
+}
+
+.store-ops-review-actions button {
+  min-height: 40px;
+}
+
+@media (max-width: 700px) {
+  .store-ops-heading,
+  .store-ops-review-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .store-ops-table {
+    min-width: 760px;
+  }
+}

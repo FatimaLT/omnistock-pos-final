@@ -353,6 +353,33 @@ try {
         }
     });
 
+    $run('applies additive v16 survey and verified store review schema idempotently', static function () use ($pdo): void {
+        initialize_database_schema($pdo);
+        $migrationCount = (int) $pdo->query(
+            'SELECT COUNT(*) FROM omnistock_schema_migrations WHERE version = 16'
+        )->fetchColumn();
+        $surveyColumns = (int) $pdo->query(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'encuestas_pedido'
+               AND COLUMN_NAME IN ('tiempo_espera','condicion_productos','recomendaria','motivos')"
+        )->fetchColumn();
+        $reviewIndex = $pdo->query(
+            "SELECT NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS indexed_columns
+             FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'resenas_tienda'
+               AND INDEX_NAME = 'uq_resenas_tienda_pedido'
+             GROUP BY INDEX_NAME"
+        )->fetch(PDO::FETCH_ASSOC);
+        if (
+            $migrationCount !== 1 ||
+            $surveyColumns !== 4 ||
+            (int) ($reviewIndex['NON_UNIQUE'] ?? 1) !== 0 ||
+            ($reviewIndex['indexed_columns'] ?? '') !== 'pedido_id'
+        ) {
+            throw new RuntimeException('The isolated database did not receive the expected v16 experience schema.');
+        }
+    });
+
     $run('returns only each authenticated client order history', static function () use ($request, $baseUrl, $userOne, $userTwo): void {
         $one = $request($baseUrl, 'GET', $userOne['id']);
         $two = $request($baseUrl, 'GET', $userTwo['id']);

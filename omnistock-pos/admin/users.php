@@ -130,6 +130,7 @@ function users_escape(mixed $value): string
       <nav class="admin-nav">
         <a class="admin-nav-link" href="index.php"><span>Catálogo</span></a>
         <a class="admin-nav-link" href="reports.php"><span>Reportes</span></a>
+        <a class="admin-nav-link" href="tienda-operaciones.php"><span>Operación de tienda</span></a>
         <a class="admin-nav-link" href="messages.php"><span>Mensajería</span></a>
         <a class="admin-nav-link selected" href="users.php" aria-current="page"><span>Usuarios</span></a>
         <a class="admin-nav-link" href="../index.php"><span>Punto de venta</span></a>

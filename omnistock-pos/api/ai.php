@@ -6,6 +6,7 @@ require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../config/ai.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/product_catalog.php';
+require_once __DIR__ . '/../config/store_operations.php';
 
 function ai_json_response(array $payload, int $status = 200): never
 {
@@ -16,6 +17,10 @@ function ai_json_response(array $payload, int $status = 200): never
 
 function ai_collect_context(PDO $pdo, string $action, int $userId = 0): array
 {
+    if ($action === 'store_ops_briefing') {
+        return ['period_days' => 30] + store_operations_metrics($pdo);
+    }
+
     if ($action === 'sales_summary') {
         $statement = $pdo->query(
             'SELECT COUNT(*) AS sale_count, COALESCE(SUM(total), 0) AS revenue,
@@ -153,6 +158,7 @@ function ai_action_prompt(string $action, array $context): array
         'sales_summary' => 'Resume ventas de los últimos 30 días en español. Describe tendencias con prudencia y no inventes datos.',
         'low_stock' => 'Resume qué productos están en stock bajo y recomienda revisar sus existencias. No inventes productos ni cantidades.',
         'restock_suggestions' => 'Sugiere prioridades de reposición usando únicamente el stock y mínimo proporcionados. No inventes cantidades de compra.',
+        'store_ops_briefing' => 'Resume el pulso de la tienda online. Prioriza pedidos pendientes de preparación, transferencias por verificar, recogidas lentas, productos dañados y reseñas pendientes. Usa solo las métricas proporcionadas; no sugieras cambiar precios, inventario ni pedidos automáticamente, y no afirmes tendencias sin datos suficientes.',
         'client_offers' => 'Recomienda hasta 4 productos complementarios a partir del historial de compra y los productos disponibles. Devuelve únicamente JSON válido con la forma {"recommendations":[{"id":"ID_CANDIDATO","reason":"motivo breve en español"}]}. Usa exclusivamente IDs de candidates, no repitas productos comprados, no inventes descuentos, productos, precios ni stock, y no añadas texto fuera del JSON.',
     ];
     if (!isset($instructions[$action])) {
@@ -305,6 +311,12 @@ function ai_process_request(PDO $pdo, array $configuration, int $userId, string 
     );
     $monthlySpend = (float) $monthlySpendStatement->fetchColumn();
     if (ai_budget_exhausted($monthlySpend, (float) $configuration['monthly_budget_usd'])) {
+        if ($action === 'client_offers') {
+            return ai_client_offer_fallback(
+                ai_collect_context($pdo, $action, $userId),
+                'Se alcanzó el límite mensual de IA; se muestran sugerencias locales del catálogo.'
+            );
+        }
         return [
             'payload' => ['error' => 'Se alcanzó el límite mensual de uso de IA.'],
             'status' => 429,
@@ -317,6 +329,12 @@ function ai_process_request(PDO $pdo, array $configuration, int $userId, string 
     $dailyRequestsStatement->execute(['user_id' => $userId]);
     $dailyRequests = (int) $dailyRequestsStatement->fetchColumn();
     if (ai_rate_limited($dailyRequests, (int) $configuration['max_requests_per_user_day'])) {
+        if ($action === 'client_offers') {
+            return ai_client_offer_fallback(
+                ai_collect_context($pdo, $action, $userId),
+                'Se alcanzó el límite diario de IA; se muestran sugerencias locales del catálogo.'
+            );
+        }
         return [
             'payload' => ['error' => 'Alcanzaste el máximo diario de solicitudes de IA.'],
             'status' => 429,
@@ -353,6 +371,12 @@ function ai_process_request(PDO $pdo, array $configuration, int $userId, string 
         (float) $configuration['output_cost_per_mtok']
     );
     if (!ai_budget_can_reserve($monthlySpend, $reservedCost, (float) $configuration['monthly_budget_usd'])) {
+        if ($action === 'client_offers') {
+            return ai_client_offer_fallback(
+                $context,
+                'El presupuesto de IA no permite otra consulta; se muestran sugerencias locales del catálogo.'
+            );
+        }
         return [
             'payload' => ['error' => 'El presupuesto mensual restante no cubre el costo máximo reservado para esta solicitud.'],
             'status' => 429,
@@ -435,7 +459,7 @@ if (
 }
 if (
     (string) $_SESSION['role'] === 'admin' &&
-    !in_array($action, ['sales_summary', 'low_stock', 'restock_suggestions'], true)
+    !in_array($action, ['sales_summary', 'low_stock', 'restock_suggestions', 'store_ops_briefing'], true)
 ) {
     ai_json_response(['error' => 'Selecciona una acción disponible.'], 422);
 }
@@ -542,6 +566,13 @@ try {
             error_log('OmniStock AI: request lock release failed.');
         }
     }
+}
+
+if ($isClientOfferRequest && $result['status'] !== 200) {
+    $result = ai_client_offer_fallback(
+        $offerContext,
+        'La IA no está disponible temporalmente; se muestran sugerencias locales del catálogo.'
+    );
 }
 
 if (

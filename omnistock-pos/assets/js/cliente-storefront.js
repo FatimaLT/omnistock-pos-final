@@ -6,6 +6,7 @@ if (storeRoot) {
   const ordersUrl = storeRoot.dataset.ordersUrl;
   const pickupUrl = storeRoot.dataset.pickupUrl;
   const notificationsUrl = storeRoot.dataset.notificationsUrl;
+  const reviewsUrl = storeRoot.dataset.reviewsUrl;
   const aiUrl = storeRoot.dataset.aiUrl;
   const loginUrl = storeRoot.dataset.loginUrl;
   const canOrder = storeRoot.dataset.canOrder === 'true';
@@ -630,6 +631,52 @@ if (storeRoot) {
     }
   }
 
+  async function loadStoreReviews() {
+    const summary = byId('store-customer-review-summary');
+    const list = byId('store-customer-review-list');
+    if (!reviewsUrl || !summary || !list) return;
+    try {
+      const response = await fetch(reviewsUrl, {
+        headers: { Accept: 'application/json' },
+        credentials: 'same-origin',
+      });
+      const data = await readJsonResponse(response);
+      if (!response.ok) throw new Error(data.error || 'No se pudieron cargar las opiniones.');
+      const reviews = Array.isArray(data.reviews) ? data.reviews : [];
+      const average = Number(data.summary?.average_rating) || 0;
+      const count = Number(data.summary?.review_count) || 0;
+      summary.textContent = count > 0
+        ? `${average.toFixed(1)} de 5 · ${count} opinión(es) aprobada(s) de compras verificadas.`
+        : 'Aún no hay opiniones aprobadas de compras verificadas.';
+      list.replaceChildren();
+      if (reviews.length === 0) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Cuando clientes completen una compra y su reseña sea aprobada, aparecerá aquí.';
+        list.append(empty);
+        return;
+      }
+      reviews.forEach((review) => {
+        const card = document.createElement('article');
+        card.className = 'store-customer-review';
+        const author = document.createElement('strong');
+        author.textContent = String(review.author || 'Cliente verificado');
+        const stars = document.createElement('div');
+        stars.className = 'store-review-stars';
+        const rating = Math.max(0, Math.min(5, Number(review.rating) || 0));
+        stars.setAttribute('aria-label', `Calificación: ${rating} de 5`);
+        stars.textContent = `${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}`;
+        const comment = document.createElement('p');
+        comment.textContent = String(review.comment || '');
+        const created = document.createElement('small');
+        created.textContent = formatDate(review.created_at);
+        card.append(author, stars, comment, created);
+        list.append(card);
+      });
+    } catch (error) {
+      summary.textContent = error instanceof Error ? error.message : 'No se pudieron cargar las opiniones.';
+    }
+  }
+
   async function loadCatalog() {
     if (catalogStatus) {
       catalogStatus.textContent = 'Cargando productos…';
@@ -1229,11 +1276,11 @@ if (storeRoot) {
       content.append(address);
     }
 
-    const satisfaction = document.querySelector('.store-tracking-dialog #pos-satisfaction-form')?.closest('details');
+    const satisfaction = byId('store-satisfaction');
     if (pickup && status === 'recogido' && !pickup.survey_completed) {
       if (satisfaction) {
         satisfaction.hidden = false;
-        const form = satisfaction.querySelector('form');
+        const form = byId('store-satisfaction-form');
         if (form) form.dataset.saleId = String(order.id);
       }
     } else if (satisfaction) {
@@ -1258,9 +1305,6 @@ if (storeRoot) {
       });
       const data = await readJsonResponse(response);
       if (!response.ok) throw new Error(data.error || 'No se pudo confirmar la recogida.');
-      if ('Notification' in window && Notification.permission === 'default') {
-        await Notification.requestPermission();
-      }
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification('Recogida confirmada', {
           body: `El pedido ${order.folio} fue recogido correctamente.`,
@@ -1275,11 +1319,14 @@ if (storeRoot) {
     }
   }
 
-  async function loadNotifications(markRead = false) {
+  const knownNotificationIds = new Set();
+  let notificationsPrimed = false;
+
+  async function loadNotifications(markRead = false, silent = false) {
     if (!notificationsUrl) return;
     try {
       if (markRead) {
-        await fetch(notificationsUrl, {
+        const markResponse = await fetch(notificationsUrl, {
           method: 'POST',
           headers: {
             Accept: 'application/json',
@@ -1287,6 +1334,8 @@ if (storeRoot) {
           },
           credentials: 'same-origin',
         });
+        const markData = await readJsonResponse(markResponse);
+        if (!markResponse.ok) throw new Error(markData.error || 'No se pudieron marcar las notificaciones como leídas.');
       }
       const response = await fetch(notificationsUrl, {
         headers: { Accept: 'application/json' },
@@ -1294,6 +1343,27 @@ if (storeRoot) {
       });
       const data = await readJsonResponse(response);
       if (!response.ok) throw new Error(data.error || 'No se pudieron cargar las notificaciones.');
+      const notifications = Array.isArray(data.notifications) ? data.notifications : [];
+      notifications.forEach((notification) => {
+        const id = String(notification.id);
+        if (
+          notificationsPrimed &&
+          !knownNotificationIds.has(id) &&
+          !notification.leida &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          const browserNotification = new Notification(String(notification.titulo || 'OmniStock'), {
+            body: String(notification.mensaje || 'Hay una actualización de tu pedido.'),
+          });
+          browserNotification.onclick = () => {
+            window.focus();
+            openDialog(byId('store-notifications-dialog'));
+          };
+        }
+        knownNotificationIds.add(id);
+      });
+      notificationsPrimed = true;
       const badge = byId('store-notification-count');
       if (badge) {
         const unread = Number(data.unread_count) || 0;
@@ -1301,9 +1371,10 @@ if (storeRoot) {
         badge.hidden = unread === 0;
       }
       const list = byId('store-notifications-list');
+      const loadStatus = byId('store-notifications-load-status');
+      if (loadStatus) loadStatus.textContent = '';
       if (list) {
         list.replaceChildren();
-        const notifications = Array.isArray(data.notifications) ? data.notifications : [];
         if (notifications.length === 0) {
           const empty = document.createElement('p');
           empty.textContent = 'No tienes notificaciones nuevas.';
@@ -1323,7 +1394,9 @@ if (storeRoot) {
         });
       }
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'No se pudieron cargar las notificaciones.', true);
+      const loadStatus = byId('store-notifications-load-status');
+      if (loadStatus) loadStatus.textContent = error instanceof Error ? error.message : 'No se pudieron cargar las notificaciones.';
+      if (!silent) showToast(error instanceof Error ? error.message : 'No se pudieron cargar las notificaciones.', true);
     }
   }
 
@@ -1723,7 +1796,24 @@ if (storeRoot) {
       openDialog(byId('store-notifications-dialog'));
       loadNotifications(true);
     });
-    const satisfactionForm = document.querySelector('.store-tracking-dialog #pos-satisfaction-form');
+    byId('store-enable-browser-notifications')?.addEventListener('click', async () => {
+      const status = byId('store-browser-notifications-status');
+      if (!('Notification' in window)) {
+        if (status) status.textContent = 'Este navegador no admite notificaciones del sistema.';
+        return;
+      }
+      try {
+        const permission = await Notification.requestPermission();
+        if (status) {
+          status.textContent = permission === 'granted'
+            ? 'Avisos activados mientras esta página permanezca abierta; el navegador puede limitar la actividad en segundo plano.'
+            : 'No se activaron avisos. Puedes revisar las actualizaciones dentro de la tienda.';
+        }
+      } catch {
+        if (status) status.textContent = 'No se pudo solicitar permiso. Revisa la configuración del navegador.';
+      }
+    });
+    const satisfactionForm = byId('store-satisfaction-form');
     satisfactionForm?.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (!satisfactionForm.reportValidity()) return;
@@ -1742,6 +1832,10 @@ if (storeRoot) {
             prices: data.get('satisfaction_prices'),
             rating,
             comment: String(data.get('satisfaction_comment') || '').trim(),
+            wait_time: data.get('satisfaction_wait_time'),
+            product_condition: data.get('satisfaction_product_condition'),
+            recommendation: data.get('satisfaction_recommendation'),
+            tags: data.getAll('satisfaction_tags'),
             csrf_token: storeRoot.dataset.csrfToken,
             order_token: storeRoot.dataset.orderToken,
           }),
@@ -1752,7 +1846,7 @@ if (storeRoot) {
         if (activeTrackingOrder?.pickup) activeTrackingOrder.pickup.survey_completed = true;
         const confirmation = byId('store-confirmation-dialog');
         if (activeTrackingOrder && confirmation) confirmation.dataset.orderJson = JSON.stringify(activeTrackingOrder);
-        const feedback = byId('pos-satisfaction-feedback');
+        const feedback = byId('store-satisfaction-feedback');
         if (feedback) feedback.textContent = 'Gracias por tu opinión.';
         showToast('Gracias por tu opinión.');
       } catch (error) {
@@ -1800,6 +1894,15 @@ if (storeRoot) {
   }
 
   renderSkeletons();
-  if (canOrder) loadNotifications();
+  if (canOrder) {
+    loadNotifications();
+    window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadNotifications(false, true);
+    }, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') loadNotifications(false, true);
+    });
+  }
   loadCatalog();
+  loadStoreReviews();
 }

@@ -162,6 +162,7 @@ function warehouse_message_escape(mixed $value): string
       <nav class="admin-nav">
         <a class="admin-nav-link" href="index.php"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1.5 13h-13L4 7Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg><span>Catálogo</span></a>
         <a class="admin-nav-link" href="reports.php"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h17"/><path d="m7 15 4-4 3 2 6-7"/></svg><span>Reportes</span></a>
+        <a class="admin-nav-link" href="tienda-operaciones.php"><span>Operación de tienda</span></a>
         <a class="admin-nav-link selected" href="messages.php" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H8l-4 4V5Z"/><path d="M8 9h8m-8 4h5"/></svg><span>Mensajería</span></a>
         <a class="admin-nav-link" href="users.php"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1m2-11a3 3 0 0 1 0 6m1 1a5 5 0 0 1 3 4"/></svg><span>Usuarios</span></a>
         <?php require __DIR__ . '/_stock_alert_modal.php'; ?>

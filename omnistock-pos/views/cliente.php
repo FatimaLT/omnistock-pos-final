@@ -61,6 +61,7 @@ $orderToken = $escape($_SESSION['store_order_token']);
     data-orders-url="<?= $base ?>/api/client-orders.php"
     data-pickup-url="<?= $base ?>/api/pickup-points.php"
     data-notifications-url="<?= $base ?>/api/client-notifications.php"
+    data-reviews-url="<?= $base ?>/api/store-reviews.php"
     data-ai-url="<?= $base ?>/api/ai.php"
     data-csrf-token="<?= $csrfToken ?>"
     data-order-token="<?= $orderToken ?>"
@@ -70,7 +71,7 @@ $orderToken = $escape($_SESSION['store_order_token']);
     data-login-url="<?= $base ?>/login.php?next=tienda"
   >
     <header class="store-header">
-      <a class="store-brand" href="<?= $base ?>/views/cliente.php">
+      <a class="store-brand" href="<?= $base ?>/tienda.php">
         <span class="store-brand-mark" aria-hidden="true">O</span>
         <span class="store-brand-word">omni<span>stock</span><small>TIENDA EN LÍNEA</small></span>
       </a>
@@ -102,6 +103,12 @@ $orderToken = $escape($_SESSION['store_order_token']);
       </nav>
     </header>
 
+    <nav class="store-section-nav" aria-label="Secciones de la tienda">
+      <a href="#store-catalog">Catálogo</a>
+      <?php if ($canOrder): ?><a href="#store-recommendations">Para ti</a><?php endif; ?>
+      <a href="#store-customer-reviews">Opiniones verificadas</a>
+    </nav>
+
     <main>
       <section class="store-hero" aria-labelledby="store-hero-title">
         <div class="store-hero-copy">
@@ -111,6 +118,9 @@ $orderToken = $escape($_SESSION['store_order_token']);
           <a class="store-primary-button" href="#store-catalog">Comprar ahora <span aria-hidden="true">→</span></a>
           <?php if (!$canOrder): ?>
             <p class="store-role-notice">Tu cuenta puede consultar el catálogo. Para comprar, inicia sesión con una cuenta cliente.</p>
+            <?php if ($user['role'] === 'invitado'): ?>
+              <a class="store-secondary-button store-login-link" href="<?= $base ?>/login.php?next=tienda">Iniciar sesión para comprar</a>
+            <?php endif; ?>
           <?php endif; ?>
           <div class="store-hero-stats" aria-label="Resumen del catálogo">
             <span><strong id="store-live-product-count">—</strong><small>productos del catálogo</small></span>
@@ -215,10 +225,21 @@ $orderToken = $escape($_SESSION['store_order_token']);
         <button class="store-secondary-button" id="store-retry" type="button" hidden>Intentar nuevamente</button>
         <div class="store-product-grid" id="store-product-grid" aria-live="polite" aria-busy="true"></div>
       </section>
+
+      <section class="store-customer-reviews" id="store-customer-reviews" aria-labelledby="store-customer-reviews-title">
+        <div class="store-section-heading">
+          <div>
+            <p class="store-eyebrow">COMPRAS VERIFICADAS</p>
+            <h2 id="store-customer-reviews-title">Opiniones de clientes</h2>
+            <p id="store-customer-review-summary" role="status" aria-live="polite">Cargando opiniones aprobadas…</p>
+          </div>
+        </div>
+        <div class="store-customer-review-list" id="store-customer-review-list"></div>
+      </section>
     </main>
 
     <footer class="store-footer">
-      <a class="store-brand store-brand-footer" href="<?= $base ?>/views/cliente.php">
+      <a class="store-brand store-brand-footer" href="<?= $base ?>/tienda.php">
         <span class="store-brand-mark" aria-hidden="true">O</span>
         <span class="store-brand-word">omni<span>stock</span></span>
       </a>
@@ -373,7 +394,7 @@ $orderToken = $escape($_SESSION['store_order_token']);
           <button class="store-icon-button" type="button" data-dialog-close aria-label="Cerrar seguimiento">×</button>
         </div>
         <div id="store-tracking-content" class="store-tracking-content"></div>
-        <?php $satisfactionSaleId = 0; $satisfactionServerPersisted = true; require __DIR__ . '/../components/molecules/pos-satisfaction-form.php'; ?>
+        <?php require __DIR__ . '/../components/molecules/store-satisfaction-form.php'; ?>
       </dialog>
 
       <dialog class="store-dialog store-notifications-dialog" id="store-notifications-dialog" aria-labelledby="store-notifications-title">
@@ -381,6 +402,9 @@ $orderToken = $escape($_SESSION['store_order_token']);
           <div><p class="store-eyebrow">ACTUALIZACIONES</p><h2 id="store-notifications-title">Notificaciones</h2></div>
           <button class="store-icon-button" type="button" data-dialog-close aria-label="Cerrar notificaciones">×</button>
         </div>
+        <button class="store-secondary-button store-browser-notifications" id="store-enable-browser-notifications" type="button">Activar avisos del navegador</button>
+        <p class="store-map-status" id="store-browser-notifications-status" role="status" aria-live="polite">Los avisos del navegador solo se solicitan si los activas.</p>
+        <p class="store-map-status" id="store-notifications-load-status" role="status" aria-live="polite"></p>
         <div id="store-notifications-list" class="store-notifications-list"></div>
       </dialog>
 
@@ -401,7 +425,6 @@ $orderToken = $escape($_SESSION['store_order_token']);
       </div>
     <?php endif; ?>
   </div>
-  <script src="<?= $base ?>/assets/js/atomic/organisms/pos-satisfaction.js" defer></script>
   <script src="<?= $base ?>/assets/js/storefront-utils.js" defer></script>
   <script src="<?= $base ?>/assets/js/cliente-storefront.js" defer></script>
 </body>

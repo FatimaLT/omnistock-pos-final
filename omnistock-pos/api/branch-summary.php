@@ -6,6 +6,7 @@ require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/product_catalog.php';
 require_once __DIR__ . '/../config/branch_store.php';
+require_once __DIR__ . '/../config/store_operations.php';
 
 function branch_summary_json(array $payload, int $status = 200): void
 {
@@ -41,6 +42,7 @@ try {
            AND fecha_venta < CURRENT_DATE + INTERVAL 1 DAY'
     );
     $sales = $salesStatement->fetch();
+    $onlineMetrics = store_operations_metrics($pdo);
     $columns = product_catalog_map(product_catalog_columns($pdo));
     $inventory = ['product_count' => 0, 'units' => 0, 'low_stock' => 0, 'stock_value' => 0];
     if (isset($columns['id'])) {
@@ -70,6 +72,8 @@ try {
     $revenue = (float) $sales['revenue'];
     $saleCount = (int) $sales['sale_count'];
     $lowStock = (int) $inventory['low_stock'];
+    $pickupPending = $onlineMetrics['pickup_pending'];
+    $paymentVerification = $onlineMetrics['payment_verification'];
     $insights = [];
     $insights[] = $saleCount > 0
         ? 'En los últimos 30 días se registraron ' . $saleCount . ' ventas por $' . number_format($revenue, 2) . ' MXN; el ticket promedio fue de $' . number_format((float) $sales['average_ticket'], 2) . ' MXN.'
@@ -80,11 +84,22 @@ try {
     $insights[] = count($branches) > 0
         ? 'Hay ' . count($branches) . ' sucursal(es) con ubicación configurada. El desglose de rendimiento por sucursal requiere asignar cada venta a una sucursal.'
         : 'No hay ubicaciones de sucursales configuradas; define las coordenadas del establecimiento para habilitar su cobertura en el mapa.';
+    $insights[] = $pickupPending > 0
+        ? $pickupPending . ' pedido(s) online esperan preparación para recogida.'
+        : 'No hay pedidos de recogida esperando preparación.';
+    $insights[] = $paymentVerification > 0
+        ? $paymentVerification . ' transferencia(s) requieren verificación manual.'
+        : 'No hay transferencias pendientes de verificación.';
+    if ($onlineMetrics['survey_count'] > 0) {
+        $insights[] = 'La experiencia de tienda tiene una calificación promedio de ' .
+            number_format($onlineMetrics['average_rating'], 1) . '/5 en ' .
+            $onlineMetrics['survey_count'] . ' respuesta(s).';
+    }
 
     branch_summary_json([
         'generated_at' => gmdate('c'),
         'period_days' => 30,
-        'simulation' => true,
+        'simulation' => false,
         'metrics' => [
             'revenue' => $revenue,
             'sale_count' => $saleCount,
@@ -94,6 +109,17 @@ try {
             'low_stock_count' => $lowStock,
             'stock_value' => (float) $inventory['stock_value'],
             'branch_count' => count($branches),
+            'online_order_count' => $onlineMetrics['order_count'],
+            'online_revenue' => $onlineMetrics['revenue'],
+            'pickup_pending' => $pickupPending,
+            'pickup_ready' => $onlineMetrics['pickup_ready'],
+            'payment_verification' => $paymentVerification,
+            'survey_count' => $onlineMetrics['survey_count'],
+            'survey_average_rating' => $onlineMetrics['average_rating'],
+            'survey_average_recommendation' => $onlineMetrics['average_recommendation'],
+            'slow_pickups' => $onlineMetrics['slow_pickups'],
+            'damaged_products' => $onlineMetrics['damaged_products'],
+            'pending_store_reviews' => $onlineMetrics['pending_reviews'],
         ],
         'insights' => $insights,
         'branches' => $branches,

@@ -227,14 +227,46 @@ if (!hash_equals((string) $_SESSION['store_order_token'], $orderToken)) {
 if (($input['action'] ?? '') === 'submit_survey') {
     $orderId = filter_var($input['order_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $rating = filter_var($input['rating'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]);
-    $found = (string) ($input['found'] ?? '');
-    $prices = (string) ($input['prices'] ?? '');
-    $comment = trim((string) ($input['comment'] ?? ''));
+    $foundValue = $input['found'] ?? '';
+    $pricesValue = $input['prices'] ?? '';
+    $commentValue = $input['comment'] ?? '';
+    $waitTimeValue = $input['wait_time'] ?? '';
+    $productConditionValue = $input['product_condition'] ?? '';
+    $surveyDataTypesValid = is_string($foundValue) && is_string($pricesValue) &&
+        is_string($commentValue) && is_string($waitTimeValue) && is_string($productConditionValue);
+    $found = is_string($foundValue) ? $foundValue : '';
+    $prices = is_string($pricesValue) ? $pricesValue : '';
+    $comment = is_string($commentValue) ? trim($commentValue) : '';
+    $waitTime = is_string($waitTimeValue) ? $waitTimeValue : '';
+    $productCondition = is_string($productConditionValue) ? $productConditionValue : '';
+    $recommendation = $input['recommendation'] ?? null;
+    $tags = $input['tags'] ?? [];
+    $recommendation = $recommendation === '' || $recommendation === null
+        ? null
+        : filter_var($recommendation, FILTER_VALIDATE_INT);
+    $allowedTags = ['rapidez', 'atencion', 'disponibilidad', 'precio', 'calidad'];
+    $tagsValid = is_array($tags);
+    if (!is_array($tags)) {
+        $tags = [];
+    } else {
+        foreach ($tags as $tag) {
+            if (!is_string($tag) || !in_array($tag, $allowedTags, true)) {
+                $tagsValid = false;
+                break;
+            }
+        }
+        $tags = array_values(array_unique($tags));
+    }
     if (
         $orderId === false ||
         $rating === false ||
+        !$surveyDataTypesValid ||
         !in_array($found, ['si', 'parcial', 'no'], true) ||
         !in_array($prices, ['excelentes', 'buenos', 'altos'], true) ||
+        ($waitTime !== '' && !in_array($waitTime, ['rapido', 'adecuado', 'lento'], true)) ||
+        ($productCondition !== '' && !in_array($productCondition, ['excelente', 'aceptable', 'danada'], true)) ||
+        ($recommendation !== null && ($recommendation === false || $recommendation < 0 || $recommendation > 10)) ||
+        !$tagsValid || count($tags) > count($allowedTags) ||
         mb_strlen($comment, 'UTF-8') > 300
     ) {
         client_orders_reject('La opinión no tiene un formato válido.', 422);
@@ -263,9 +295,11 @@ if (($input['action'] ?? '') === 'submit_survey') {
         }
         $saveSurvey = $pdo->prepare(
             'INSERT INTO encuestas_pedido
-                (pedido_id, usuario_id, productos_encontrados, opinion_precios, calificacion, comentario)
+                (pedido_id, usuario_id, productos_encontrados, opinion_precios, calificacion, comentario,
+                 tiempo_espera, condicion_productos, recomendaria, motivos)
              VALUES
-                (:order_id, :user_id, :found, :prices, :rating, :comment)'
+                (:order_id, :user_id, :found, :prices, :rating, :comment,
+                 :wait_time, :product_condition, :recommendation, :tags)'
         );
         $saveSurvey->execute([
             'order_id' => $orderId,
@@ -274,7 +308,25 @@ if (($input['action'] ?? '') === 'submit_survey') {
             'prices' => $prices,
             'rating' => $rating,
             'comment' => $comment,
+            'wait_time' => $waitTime !== '' ? $waitTime : null,
+            'product_condition' => $productCondition !== '' ? $productCondition : null,
+            'recommendation' => $recommendation,
+            'tags' => json_encode($tags, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
         ]);
+        if (mb_strlen($comment, 'UTF-8') >= 10) {
+            $saveReview = $pdo->prepare(
+                'INSERT INTO resenas_tienda
+                    (pedido_id, usuario_id, calificacion, comentario)
+                 VALUES
+                    (:order_id, :user_id, :rating, :comment)'
+            );
+            $saveReview->execute([
+                'order_id' => $orderId,
+                'user_id' => $userId,
+                'rating' => $rating,
+                'comment' => $comment,
+            ]);
+        }
         $updateSurvey = $pdo->prepare(
             'UPDATE pedidos_clientes SET survey_completed = 1
              WHERE id = :order_id AND usuario_id = :user_id'

@@ -29,8 +29,12 @@
       const cards = [
         ['INGRESOS · 30 DÍAS', money(data.revenue), `${data.sale_count} ventas registradas`],
         ['TICKET PROMEDIO', money(data.average_ticket), 'MXN por venta'],
+        ['TIENDA ONLINE · 30 DÍAS', money(data.online_revenue), `${data.online_order_count} pedidos`],
+        ['PEDIDOS DE RECOGIDA', data.pickup_pending + data.pickup_ready, `${data.pickup_pending} pendientes · ${data.pickup_ready} listos`],
+        ['TRANSFERENCIAS', data.payment_verification, 'Pendientes de verificación manual'],
         ['PRODUCTOS EN CATÁLOGO', data.product_count, `${data.stock_units} unidades disponibles`],
         ['STOCK BAJO', data.low_stock_count, `${money(data.stock_value)} valor estimado del inventario`],
+        ['EXPERIENCIA ONLINE', data.survey_count > 0 ? `${Number(data.survey_average_rating || 0).toFixed(1)} / 5` : 'Sin respuestas', `${data.survey_count} respuestas · ${data.pending_store_reviews} reseñas por revisar`],
         ['SUCURSALES', data.branch_count, 'Con ubicación configurada'],
       ];
       metrics.innerHTML = cards.map(([label, value, caption]) =>
@@ -41,7 +45,8 @@
       branchRows.innerHTML = payload.branches.length
         ? payload.branches.map((branch) => `<tr><td>${escape(branch.name)}</td><td>${escape(branch.address)}<br><small>${escape(branch.location)}</small></td><td><span class="branch-status">${escape(branch.status)}</span></td></tr>`).join('')
         : '<tr><td colspan="3" class="branch-empty">No hay sucursales configuradas.</td></tr>';
-      state.textContent = `Resumen generado ${new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(payload.generated_at))}. Análisis simulado basado en datos locales.`;
+      const source = payload.simulation ? 'Datos simulados' : 'Datos reales de la base';
+      state.textContent = `${source}. Resumen generado ${new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(payload.generated_at))}.`;
       state.classList.remove('error');
     } catch (exception) {
       state.hidden = true;

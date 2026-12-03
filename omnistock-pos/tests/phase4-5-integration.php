@@ -243,14 +243,23 @@ $purchaseUserIds = [];
 $branchOne = null;
 $branchTwo = null;
 
-$run('applies schema migrations v11 and v12 idempotently', static function () use ($pdo, $process): void {
+$run('applies schema migrations v11, v12, and v16 idempotently', static function () use ($pdo, $process): void {
     $versionCount = (int) $pdo->query(
-        'SELECT COUNT(*) FROM omnistock_schema_migrations WHERE version IN (11, 12)'
+        'SELECT COUNT(*) FROM omnistock_schema_migrations WHERE version IN (11, 12, 16)'
     )->fetchColumn();
     $legacy = $pdo->query(
         'SELECT COUNT(*) FROM resenas WHERE usuario_id = 9000000 AND branch_id IS NULL'
     )->fetchColumn();
-    if ($versionCount !== 2 || (int) $legacy !== 1) {
+    $surveyColumns = $pdo->query(
+        "SELECT COUNT(*) FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'encuestas_pedido'
+           AND COLUMN_NAME IN ('tiempo_espera', 'condicion_productos', 'recomendaria', 'motivos')"
+    )->fetchColumn();
+    $storeReviewTable = $pdo->query(
+        "SELECT COUNT(*) FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'resenas_tienda'"
+    )->fetchColumn();
+    if ($versionCount !== 3 || (int) $legacy !== 1 || (int) $surveyColumns !== 4 || (int) $storeReviewTable !== 1) {
         throw new RuntimeException('The new schema versions or legacy review were not preserved.');
     }
 
@@ -262,9 +271,9 @@ $run('applies schema migrations v11 and v12 idempotently', static function () us
         }
     }
     $versions = $pdo->query(
-        'SELECT COUNT(*) FROM omnistock_schema_migrations WHERE version IN (11, 12)'
+        'SELECT COUNT(*) FROM omnistock_schema_migrations WHERE version IN (11, 12, 16)'
     )->fetchColumn();
-    if ((int) $versions !== 2) {
+    if ((int) $versions !== 3) {
         throw new RuntimeException('A repeated schema initialization changed migration records.');
     }
 });

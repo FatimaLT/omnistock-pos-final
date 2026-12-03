@@ -639,6 +639,23 @@ $checks = [
             throw new RuntimeException('Local recommendations must use only eligible catalog candidates.');
         }
     },
+    'falls back to catalog recommendations when AI is unavailable' => static function (): void {
+        $fallback = ai_client_offer_fallback([
+            'preferred_categories' => ['Cuidado personal'],
+            'candidates' => [
+                ['id' => 'p1', 'category' => 'Cuidado personal'],
+                ['id' => 'p2', 'category' => 'Alimentos'],
+            ],
+        ], 'Recomendaciones del catálogo disponibles.');
+        if (
+            $fallback['status'] !== 200 ||
+            $fallback['payload']['source'] !== 'catalog' ||
+            array_column($fallback['payload']['recommendations'], 'id') !== ['p1'] ||
+            $fallback['payload']['message'] !== 'Recomendaciones del catálogo disponibles.'
+        ) {
+            throw new RuntimeException('AI failures must return valid recommendations from the catalog.');
+        }
+    },
     'filters AI recommendations to known candidate IDs and sanitizes reasons' => static function (): void {
         $context = [
             'candidates' => [
