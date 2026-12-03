@@ -5,6 +5,7 @@ require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/config/auth.php';
 require_once __DIR__ . '/config/app_paths.php';
 require_once __DIR__ . '/config/checkout_cleanup.php';
+require_once __DIR__ . '/config/captcha.php';
 
 start_user_session();
 $appBasePath = app_base_path();
@@ -77,6 +78,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!hash_equals($_SESSION['login_csrf'], $csrfToken)) {
         $errorMessage = 'No se pudo validar la solicitud. Actualiza la página e inténtalo nuevamente.';
+    } elseif (!captcha_validate_form($_POST['captcha_answer'] ?? null, $_POST['captcha_nonce'] ?? null)) {
+        $errorMessage = 'Verifica la suma de seguridad.';
     } elseif ($username === '' || $password === '') {
         $errorMessage = 'Usuario o contraseña incorrectos.';
     } else {
@@ -175,6 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+$captcha = captcha_issue();
 ?>
 <!doctype html>
 <html lang="es">
@@ -243,6 +247,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <form class="login-form" method="post" action="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/login.php<?= $storeReturn ? '?next=tienda' : '' ?>">
           <?php if ($storeReturn): ?><input type="hidden" name="next" value="tienda"><?php endif; ?>
           <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['login_csrf'], ENT_QUOTES, 'UTF-8') ?>">
+          <input type="hidden" name="captcha_nonce" value="<?= htmlspecialchars($captcha['nonce'], ENT_QUOTES, 'UTF-8') ?>">
           <label for="username">Usuario o correo electrónico</label>
           <div class="input-wrap">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
@@ -256,6 +261,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
+          <label class="captcha-label" for="captcha_answer"><?= htmlspecialchars($captcha['question'], ENT_QUOTES, 'UTF-8') ?></label>
+          <div class="input-wrap">
+            <input id="captcha_answer" name="captcha_answer" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" aria-describedby="captcha-help" required>
+          </div>
+          <div class="captcha-help" id="captcha-help">Escribe el resultado de la suma para continuar. <a href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/login.php<?= $storeReturn ? '?next=tienda' : '' ?>">Cambiar reto</a></div>
           <button class="login-submit" type="submit"><span>Iniciar sesión</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
         </form>
         <a class="login-store-cta" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/tienda.php">

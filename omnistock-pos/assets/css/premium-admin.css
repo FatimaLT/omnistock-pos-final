@@ -161,6 +161,25 @@ body.admin-page.omni-premium-admin .users-form input::placeholder {
   color: var(--omni-admin-muted);
 }
 
+body.admin-page.omni-premium-admin .users-form .users-captcha-label {
+  font-size: 14px;
+}
+
+body.admin-page.omni-premium-admin .users-captcha-help {
+  color: var(--omni-admin-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+body.admin-page.omni-premium-admin .users-captcha-help a {
+  color: var(--omni-admin-accent);
+}
+
+body.admin-page.omni-premium-admin .users-captcha-help a:focus-visible {
+  outline: 2px solid var(--omni-admin-accent);
+  outline-offset: 3px;
+}
+
 body.admin-page.omni-premium-admin .users-table {
   min-width: 0;
 }

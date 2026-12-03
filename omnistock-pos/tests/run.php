@@ -16,6 +16,7 @@ require_once __DIR__ . '/../config/checkout.php';
 require_once __DIR__ . '/../config/checkout_rate_limit.php';
 require_once __DIR__ . '/../config/reviews.php';
 require_once __DIR__ . '/../config/client_orders.php';
+require_once __DIR__ . '/../config/captcha.php';
 
 $withEnvironment = static function (array $values, callable $check): void {
     $previousValues = [];
@@ -38,6 +39,50 @@ $withEnvironment = static function (array $values, callable $check): void {
 };
 
 $checks = [
+    'accepts a captcha only once and keeps its answer out of session' => static function (): void {
+        $_SESSION = [];
+        $challenge = captcha_issue();
+        if (!preg_match('/([0-9]+) \+ ([0-9]+)/', $challenge['question'], $matches)) {
+            throw new RuntimeException('Captcha question must contain a solvable sum.');
+        }
+        $answer = (string) ((int) $matches[1] + (int) $matches[2]);
+        if (array_keys($_SESSION['captcha']) !== ['hash', 'expires', 'nonce'] ||
+            in_array($answer, $_SESSION['captcha'], true)) {
+            throw new RuntimeException('Captcha session must contain only a hash, expiry and nonce.');
+        }
+        if (!captcha_validate($answer) || captcha_validate($answer)) {
+            throw new RuntimeException('A correct captcha must be accepted only once.');
+        }
+    },
+    'rejects expired, incorrect and malformed captcha answers' => static function (): void {
+        $_SESSION = [];
+        $challenge = captcha_issue();
+        preg_match('/([0-9]+) \+ ([0-9]+)/', $challenge['question'], $matches);
+        $answer = (string) ((int) $matches[1] + (int) $matches[2]);
+        $_SESSION['captcha']['expires'] = time() - 1;
+        if (captcha_validate($answer)) {
+            throw new RuntimeException('An expired captcha must be rejected.');
+        }
+        captcha_issue();
+        $nonce = $_SESSION['captcha']['nonce'];
+        if (captcha_validate('999') || $_SESSION['captcha']['nonce'] === $nonce) {
+            throw new RuntimeException('An incorrect answer must be rejected and replaced.');
+        }
+        if (captcha_validate(['1'])) {
+            throw new RuntimeException('A malformed answer must be rejected.');
+        }
+    },
+    'rejects a stale captcha form even when its answer matches the current sum' => static function (): void {
+        $_SESSION = [];
+        $old = captcha_issue();
+        $current = captcha_issue();
+        preg_match('/([0-9]+) \+ ([0-9]+)/', $current['question'], $matches);
+        $answer = (string) ((int) $matches[1] + (int) $matches[2]);
+        if (captcha_validate_form($answer, $old['nonce']) ||
+            $_SESSION['captcha']['nonce'] === $current['nonce']) {
+            throw new RuntimeException('A stale form must be rejected and its challenge consumed.');
+        }
+    },
     'validates company length by UTF-8 characters' => static function (): void {
         $asciiCompany = str_repeat('A', 160);
         $accentedCompany = str_repeat('á', 160);

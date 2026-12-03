@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/app_paths.php';
+require_once __DIR__ . '/../config/captcha.php';
 
 $admin = require_admin_user();
 if (!isset($_SESSION['users_csrf'])) {
@@ -45,6 +46,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     if (!hash_equals((string) $_SESSION['users_csrf'], $csrfToken)) {
         $errorMessage = 'La sesión expiró. Actualiza la página e inténtalo nuevamente.';
+    } elseif (!captcha_validate_form($_POST['captcha_answer'] ?? null, $_POST['captcha_nonce'] ?? null)) {
+        $errorMessage = 'Verifica la suma de seguridad.';
     } elseif ($name === '' || mb_strlen($name, 'UTF-8') > 80) {
         $errorMessage = 'Ingresa un nombre de hasta 80 caracteres.';
     } elseif ($emailColumn !== null && (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email, 'UTF-8') > 150)) {
@@ -89,6 +92,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
+$captcha = captcha_issue();
 $select = ['u.' . '`' . str_replace('`', '``', $idColumn) . '` AS user_id'];
 if ($nameColumn !== null) {
     $select[] = 'u.' . '`' . str_replace('`', '``', $nameColumn) . '` AS display_name';
@@ -153,10 +157,13 @@ function users_escape(mixed $value): string
             <p>Completa los datos de acceso y elige qué panel podrá usar la cuenta. La contraseña se protege automáticamente.</p>
             <form class="users-form" method="post">
               <input type="hidden" name="csrf_token" value="<?= users_escape($_SESSION['users_csrf']) ?>">
+              <input type="hidden" name="captcha_nonce" value="<?= users_escape($captcha['nonce']) ?>">
               <label>Nombre completo<input name="name" maxlength="80" autocomplete="name" required></label>
               <?php if ($emailColumn !== null): ?><label>Correo electrónico<input name="email" type="email" maxlength="150" autocomplete="email" required></label><?php endif; ?>
               <label>Contraseña (mínimo 12 caracteres)<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password" required></label>
               <label>Rol<select name="role"><option value="vendedor">Vendedor</option><option value="cliente">Cliente</option></select></label>
+              <label class="users-captcha-label" for="captcha_answer"><?= users_escape($captcha['question']) ?><input id="captcha_answer" name="captcha_answer" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" aria-describedby="captcha-help" required></label>
+              <small class="users-captcha-help" id="captcha-help">Escribe el resultado de la suma para continuar. <a href="users.php">Cambiar reto</a></small>
               <button class="primary-button" type="submit">Crear cuenta</button>
             </form>
           </section>

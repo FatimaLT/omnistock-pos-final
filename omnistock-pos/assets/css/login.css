@@ -58,6 +58,13 @@
 .input-wrap input::placeholder { color: #65768d; }
 .password-label { display: flex; justify-content: space-between; margin-top: 19px; }
 .password-label label { margin: 0 0 7px; }
+.login-form > .captcha-label { margin-top: 19px; font-size: 13px; }
+.login-form #captcha_answer { font-size: 16px; }
+.captcha-help { margin-top: 8px; color: #b2bfd0; font-size: 13px; line-height: 1.5; }
+.captcha-help a { color: #80b7ff; }
+.captcha-help a:focus-visible { outline: 2px solid #80b7ff; outline-offset: 3px; }
+[data-theme="light"] .captcha-help { color: #34445a; }
+[data-theme="light"] .captcha-help a { color: #1756a9; }
 .password-toggle { display: grid; width: 25px; height: 25px; flex: 0 0 auto; place-items: center; border: 0; color: #76869a; background: transparent; cursor: pointer; }
 .password-toggle svg { width: 16px; height: 16px; }
 .login-submit { display: flex; height: 43px; align-items: center; justify-content: center; gap: 10px; margin-top: 23px; border: 1px solid rgba(34, 211, 238, .2); border-radius: 7px; color: #eafcff; background: linear-gradient(100deg, #0891b2, #06b6d4); box-shadow: 0 6px 18px rgba(6, 182, 212, .13); font-size: 11px; font-weight: 700; cursor: pointer; transition: .2s; }
