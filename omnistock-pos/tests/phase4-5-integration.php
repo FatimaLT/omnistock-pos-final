@@ -70,10 +70,18 @@ try {
             KEY idx_resenas_fecha (creada_en)
         ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
     );
-    $pdo->exec(
-        "INSERT IGNORE INTO resenas (usuario_id, autor, calificacion, comentario)
+    $legacyFixture = $pdo->prepare(
+        "DELETE FROM resenas
+         WHERE usuario_id = 9000000
+           AND autor = 'Legacy fixture'
+           AND comentario = 'Reseña histórica sin sucursal'"
+    );
+    $legacyFixture->execute();
+    $legacyFixture = $pdo->prepare(
+        "INSERT INTO resenas (usuario_id, autor, calificacion, comentario)
          VALUES (9000000, 'Legacy fixture', 5, 'Reseña histórica sin sucursal')"
     );
+    $legacyFixture->execute();
     require_once __DIR__ . '/../config/database.php';
     require_once __DIR__ . '/../config/branch_store.php';
     require_once __DIR__ . '/../config/checkout_rate_limit.php';
