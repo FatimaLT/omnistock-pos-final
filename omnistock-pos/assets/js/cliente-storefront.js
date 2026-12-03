@@ -3,6 +3,7 @@
 const storeRoot = document.querySelector('#store-app');
 if (storeRoot) {
   const catalogUrl = storeRoot.dataset.catalogUrl;
+  const promotionsUrl = storeRoot.dataset.promotionsUrl;
   const ordersUrl = storeRoot.dataset.ordersUrl;
   const orderTicketUrl = storeRoot.dataset.orderTicketUrl;
   const pickupUrl = storeRoot.dataset.pickupUrl;
@@ -11,6 +12,7 @@ if (storeRoot) {
   const aiUrl = storeRoot.dataset.aiUrl;
   const loginUrl = storeRoot.dataset.loginUrl;
   const canOrder = storeRoot.dataset.canOrder === 'true';
+  let purchaseMode = storeRoot.dataset.purchaseMode === 'presencial' ? 'presencial' : 'enlinea';
   const cartOwner = storeRoot.dataset.cartOwner || 'guest';
   const appBasePath = String(storeRoot.dataset.basePath || '').replace(/\/+$/, '');
   const storefrontUtils = window.OmniStockStorefrontUtils;
@@ -48,6 +50,8 @@ if (storeRoot) {
   let categoryCarouselSettleTimer = null;
   const categoryCarouselPauseReasons = new Set();
   const cart = new Map();
+  const offers = new Map();
+  let offersAvailable = false;
 
   const byId = (id) => document.getElementById(id);
   const carouselElement = (id) => byId(`store-category-carousel-${id}`);
@@ -59,8 +63,46 @@ if (storeRoot) {
   }
 
   function priceCents(product) {
+    const offer = offers.get(String(product.id));
+    if (offer) return offer.price_cents;
     const price = Number(product.price);
     return Number.isFinite(price) && price >= 0 ? Math.round(price * 100) : 0;
+  }
+
+  async function loadPromotions() {
+    offersAvailable = false;
+    const response = await fetch(promotionsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    const data = await readJsonResponse(response);
+    if (!response.ok || !Array.isArray(data.promotions)) {
+      offersAvailable = false;
+      throw new Error(data.error || 'No se pudieron cargar las ofertas.');
+    }
+    offers.clear();
+    for (const offer of data.promotions) {
+      if (productsById.has(String(offer.product_id))) offers.set(String(offer.product_id), offer);
+    }
+    offersAvailable = true;
+    const container = byId('store-offers-grid');
+    const status = byId('store-offers-status');
+    container?.replaceChildren();
+    for (const [productId, offer] of offers) {
+      const product = productsById.get(productId);
+      const card = createProductCard(product);
+      const content = card.querySelector('.store-product-content');
+      const badge = document.createElement('span');
+      badge.className = 'store-offer-badge';
+      badge.textContent = 'Oferta';
+      const oldPrice = document.createElement('del');
+      oldPrice.textContent = formatCents(offer.original_price_cents);
+      const details = document.createElement('p');
+      details.textContent = `${offer.title} · Vigente hasta ${formatDate(offer.ends_at)}`;
+      content?.insertBefore(badge, content.querySelector('.store-product-price'));
+      content?.insertBefore(oldPrice, content.querySelector('.store-product-price'));
+      content?.append(details);
+      container?.append(card);
+    }
+    if (status) status.textContent = offers.size ? `${offers.size} ofertas vigentes` : 'Sin ofertas activas.';
+    renderCart();
   }
 
   function formatCents(cents) {
@@ -705,6 +747,13 @@ if (storeRoot) {
       categories = Array.isArray(data.categories) ? data.categories : [];
       productsById.clear();
       for (const product of products) productsById.set(String(product.id), product);
+      try {
+        await loadPromotions();
+      } catch (error) {
+        offersAvailable = false;
+        const status = byId('store-offers-status');
+        if (status) status.textContent = error instanceof Error ? error.message : 'No se pudieron cargar las ofertas.';
+      }
       restoreCart();
       renderCart();
       renderCatalogStats();
@@ -845,7 +894,14 @@ if (storeRoot) {
     openDialog(dialog);
   }
 
-  function addToCart(product, quantity = 1) {
+  async function addToCart(product, quantity = 1) {
+    try {
+      await loadPromotions();
+      renderCatalog();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo validar el precio.', true);
+      return;
+    }
     const productId = String(product.id);
     const available = Math.min(100, stockFor(product));
     const currentQuantity = cart.get(productId) || 0;
@@ -860,7 +916,7 @@ if (storeRoot) {
     cart.set(productId, currentQuantity + quantity);
     persistCart();
     if (!canOrder) {
-      if (loginUrl) window.location.href = loginUrl;
+      if (loginUrl) window.location.href = `${loginUrl}&mode=${purchaseMode}`;
       return;
     }
     renderCart();
@@ -1129,7 +1185,7 @@ if (storeRoot) {
       identification.append(folio, date);
       const status = document.createElement('span');
       status.className = 'store-order-status';
-      status.textContent = order.status || 'entregado';
+      status.textContent = order.status || 'Estado no disponible';
       head.append(identification, status);
 
       const items = document.createElement('div');
@@ -1147,9 +1203,9 @@ if (storeRoot) {
       amount.textContent = formatCents(Math.round(Number(order.total) * 100));
       total.append(label, amount);
       const payment = document.createElement('small');
-      const methodLabels = { efectivo: 'Efectivo al recoger', tarjeta: 'Tarjeta demo', transferencia: 'Transferencia' };
-      const statusLabels = { pendiente: 'Pendiente de pago', pagado: 'Pagado', en_verificacion: 'En verificación', fallido: 'Fallido' };
-      payment.textContent = `${methodLabels[order.payment?.method] || 'Efectivo al recoger'} · ${statusLabels[order.payment?.status] || 'Pendiente de pago'}`;
+      const methodLabels = { efectivo: order.pickup ? 'Efectivo al recoger' : 'Efectivo contra entrega', tarjeta: 'Tarjeta demo', transferencia: 'Transferencia' };
+      const statusLabels = { pendiente: order.pickup ? 'Pendiente al recoger' : 'Pendiente al entregar', pagado: 'Pagado', en_verificacion: 'En verificación', fallido: 'Fallido' };
+      payment.textContent = `${methodLabels[order.payment?.method] || 'Método no disponible'} · ${statusLabels[order.payment?.status] || 'Estado no disponible'}`;
       const track = document.createElement('button');
       track.type = 'button';
       track.className = 'store-secondary-button';
@@ -1219,11 +1275,11 @@ if (storeRoot) {
     date.textContent = formatDate(order.created_at);
     content.append(folio, date);
 
-    const status = pickup ? pickup.status : 'entregado';
+    const status = pickup ? pickup.status : order.status;
     const payment = document.createElement('p');
-    const paymentLabels = { efectivo: 'Efectivo al recoger', tarjeta: 'Tarjeta demo', transferencia: 'Transferencia' };
+    const paymentLabels = { efectivo: pickup ? 'Efectivo al recoger' : 'Efectivo contra entrega', tarjeta: 'Tarjeta demo', transferencia: 'Transferencia' };
     const paymentStatusLabels = { pendiente: 'Pendiente de pago', pagado: 'Pagado', en_verificacion: 'En verificación', fallido: 'Fallido' };
-    payment.textContent = `Pago: ${paymentLabels[order.payment?.method] || 'Efectivo al recoger'} · ${paymentStatusLabels[order.payment?.status] || 'Pendiente de pago'}`;
+    payment.textContent = `Pago: ${paymentLabels[order.payment?.method || order.payment_method] || 'No disponible'} · ${paymentStatusLabels[order.payment?.status || order.payment_status] || 'No disponible'}`;
     content.append(payment);
     const timeline = document.createElement('div');
     timeline.className = 'store-tracking-timeline';
@@ -1235,12 +1291,11 @@ if (storeRoot) {
         ]
       : [
           ['confirmado', 'Confirmado'],
-          ['entregado', 'En camino'],
           ['entregado', 'Entregado'],
         ];
     const activeIndex = pickup
       ? (status === 'pendiente' ? 0 : status === 'listo' ? 1 : 2)
-      : 2;
+      : (status === 'entregado' ? 1 : 0);
     steps.forEach(([key, label], index) => {
       const step = document.createElement('span');
       step.className = `store-tracking-step${index <= activeIndex ? ' is-active' : ''}`;
@@ -1425,11 +1480,13 @@ if (storeRoot) {
     if (!dialog) return;
     dialog.dataset.orderJson = JSON.stringify(order);
     const paymentLabels = {
-      efectivo: ['Efectivo al recoger', 'Pendiente de pago'],
-      tarjeta: ['Tarjeta demo', 'Pagado · simulación sin cargo'],
-      transferencia: ['Transferencia', 'En verificación'],
+      efectivo: order.pickup ? 'Efectivo al recoger' : 'Efectivo contra entrega',
+      tarjeta: 'Tarjeta demo',
+      transferencia: 'Transferencia',
     };
-    const [paymentMethod, paymentStatus] = paymentLabels[order.payment_method] || paymentLabels.efectivo;
+    const paymentStatuses = { pendiente: 'Pendiente de pago', pagado: 'Pagado', en_verificacion: 'En verificación', fallido: 'Fallido' };
+    const paymentMethod = Number(order.total) === 0 ? 'Sin cargo' : paymentLabels[order.payment_method] || 'Método no disponible';
+    const paymentStatus = paymentStatuses[order.payment_status] || 'Estado no disponible';
     const summary = byId('store-confirmation-payment');
     if (summary) {
       summary.replaceChildren();
@@ -1449,14 +1506,34 @@ if (storeRoot) {
       pickup.textContent = `Recogida en: ${order.pickup.branch_name}`;
       summary?.append(pickup);
     }
-    const paymentCopy = order.payment_method === 'tarjeta'
+    const delivery = byId('store-confirmation-delivery');
+    delivery.replaceChildren();
+    const deliveryDetails = [
+      `Fecha: ${formatDate(order.created_at)}`,
+      `Modo: ${order.pickup ? 'Presencial' : 'En línea'}`,
+      ...(order.pickup
+        ? [`Sucursal: ${order.pickup.branch_name}`, `Código de recogida: ${order.pickup.code}`]
+        : [`Dirección: ${order.delivery_address || 'No disponible'}`]),
+    ];
+    for (const detail of deliveryDetails) {
+      const line = document.createElement('span');
+      line.textContent = detail;
+      delivery.append(line);
+    }
+    const paymentCopy = Number(order.total) === 0
+      ? 'El pedido no tiene cargo.'
+      : order.payment_method === 'tarjeta'
       ? 'La autorización de tarjeta demo se completó sin realizar un cargo real.'
       : order.payment_method === 'transferencia'
         ? 'Tu pedido quedó en verificación. El depósito no se confirma automáticamente.'
-        : 'Tu pedido quedó confirmado. Paga en la sucursal al recogerlo.';
+        : order.pickup
+          ? 'Tu pedido quedó confirmado. Paga en la sucursal al recogerlo.'
+          : 'Tu pedido quedó confirmado. El pago está pendiente contra entrega.';
     byId('store-confirmation-copy').textContent =
       `Pedido por ${formatCents(Math.round(Number(order.total) * 100))}. ${paymentCopy}`;
     byId('store-confirmation-folio').textContent = order.folio || '';
+    byId('store-confirmation-subtotal').textContent = formatCents(Math.round(Number(order.subtotal) * 100));
+    byId('store-confirmation-tax').textContent = formatCents(Math.round(Number(order.tax) * 100));
     byId('store-confirmation-total').textContent = formatCents(Math.round(Number(order.total) * 100));
     const ticketLink = byId('store-confirmation-ticket');
     const ticketHref = orderTicketHref(order);
@@ -1471,7 +1548,7 @@ if (storeRoot) {
       const line = document.createElement('div');
       line.className = 'store-confirmation-line';
       const name = document.createElement('span');
-      name.textContent = `${item.quantity} × ${item.name}`;
+      name.textContent = `${item.quantity} × ${item.name} · ${formatCents(Math.round(Number(item.unit_price) * 100))} c/u`;
       const amount = document.createElement('strong');
       amount.textContent = formatCents(Math.round(Number(item.subtotal) * 100));
       line.append(name, amount);
@@ -1626,7 +1703,7 @@ if (storeRoot) {
     const body = {
       csrf_token: storeRoot.dataset.csrfToken,
       order_token: storeRoot.dataset.orderToken,
-      items: [...cart].map(([id, quantity]) => ({ id, quantity })),
+      items: [...cart].map(([id, quantity]) => ({ id, quantity, expected_price_cents: priceCents(productsById.get(id)) })),
       name: String(formData.get('name') || '').trim(),
       email: String(formData.get('email') || '').trim(),
       phone: String(formData.get('phone') || '').trim(),
@@ -1657,7 +1734,14 @@ if (storeRoot) {
         body: JSON.stringify(body),
       });
       const data = await readJsonResponse(response);
-      if (!response.ok) throw new Error(data.error || 'No se pudo completar el pedido.');
+      if (!response.ok) {
+        if (response.status === 409) {
+          await loadPromotions();
+          renderCatalog();
+          renderCart();
+        }
+        throw new Error(data.error || 'No se pudo completar el pedido.');
+      }
       if (!data.order || !data.order.folio || !Array.isArray(data.order.updated_stock)) {
         throw new Error('El pedido se procesó, pero no se pudo mostrar la confirmación. Consulta Mis pedidos.');
       }
@@ -1717,6 +1801,7 @@ if (storeRoot) {
     renderCatalog();
   });
   grid?.addEventListener('click', handleCategoryCarouselProductAction);
+  byId('store-offers-grid')?.addEventListener('click', handleCategoryCarouselProductAction);
   categoryCarouselTrack?.addEventListener('click', handleCategoryCarouselProductAction);
   categoryCarouselTrack?.addEventListener('scroll', () => {
     if (categoryCarouselSettleTimer !== null) window.clearTimeout(categoryCarouselSettleTimer);
@@ -1771,6 +1856,16 @@ if (storeRoot) {
   document.addEventListener('visibilitychange', syncCategoryCarouselAutoplay);
   reducedMotionQuery?.addEventListener?.('change', syncCategoryCarouselAutoplay);
   retryButton?.addEventListener('click', loadCatalog);
+  document.querySelectorAll('input[name="purchase_mode"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      if (!radio.checked) return;
+      purchaseMode = radio.value;
+      if (!canOrder && loginUrl) window.location.href = `${loginUrl}&mode=${purchaseMode}`;
+    });
+    byId('store-mode-login')?.addEventListener('click', () => {
+      if (loginUrl) window.location.href = `${loginUrl}&mode=${purchaseMode}`;
+    });
+  });
 
   if (canOrder) {
     byId('store-cart-open')?.addEventListener('click', () => {
@@ -1781,6 +1876,15 @@ if (storeRoot) {
     byId('store-orders-open')?.addEventListener('click', openOrderHistory);
     byId('store-checkout-open')?.addEventListener('click', () => {
       if (cart.size === 0) return;
+      if (!offersAvailable) {
+        showToast('No se pudieron validar los precios. Inténtalo nuevamente.', true);
+        return;
+      }
+      const delivery = document.querySelector(`input[name="delivery_type"][value="${purchaseMode === 'presencial' ? 'pickup' : 'domicilio'}"]`);
+      if (delivery) {
+        delivery.checked = true;
+        delivery.dispatchEvent(new Event('change'));
+      }
       showCartStep(true);
       loadPickupBranches();
     });
@@ -1891,6 +1995,31 @@ if (storeRoot) {
       radio.addEventListener('change', () => {
         const pickupSection = byId('store-pickup-section');
         if (pickupSection) pickupSection.hidden = radio.value !== 'pickup' || !radio.checked;
+        const isPickup = radio.value === 'pickup';
+        purchaseMode = isPickup ? 'presencial' : 'enlinea';
+        const mode = document.querySelector(`input[name="purchase_mode"][value="${purchaseMode}"]`);
+        if (mode) mode.checked = true;
+        for (const payment of document.querySelectorAll('input[name="payment_method"]')) {
+          if (payment.value !== 'efectivo') {
+            payment.disabled = isPickup;
+            payment.closest('label').hidden = isPickup;
+          } else if (isPickup) {
+            payment.checked = true;
+          }
+        }
+        const cashPanel = byId('store-cash-panel');
+        if (cashPanel) {
+          cashPanel.querySelector('strong').textContent = isPickup ? 'Paga al recoger' : 'Paga contra entrega';
+          cashPanel.querySelector('p').textContent = isPickup
+            ? 'Tu pedido quedará pendiente de pago. Paga en la sucursal seleccionada.'
+            : 'Tu pedido quedará pendiente de pago hasta su entrega.';
+        }
+        const cashLabel = document.querySelector('input[name="payment_method"][value="efectivo"]')?.closest('label');
+        if (cashLabel) {
+          cashLabel.querySelector('strong').textContent = isPickup ? 'Efectivo al recoger' : 'Efectivo contra entrega';
+          cashLabel.querySelector('small').textContent = isPickup ? 'Paga en la sucursal.' : 'Paga al recibir tu pedido.';
+        }
+        updatePaymentMethodPanel();
         const note = document.querySelector('.store-delivery-note');
         if (note) {
           note.querySelector('strong').textContent = radio.value === 'pickup' ? 'Recoge en tienda' : 'Entrega a domicilio';
@@ -1918,6 +2047,7 @@ if (storeRoot) {
       );
     });
     byId('store-continue-shopping')?.addEventListener('click', () => closeDialog(byId('store-confirmation-dialog')));
+    byId('store-confirmation-print')?.addEventListener('click', () => window.print());
   }
 
   renderSkeletons();

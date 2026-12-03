@@ -17,7 +17,7 @@
 
   const node = (tag, text, className = '') => {
     const element = document.createElement(tag);
-    if (text !== null) element.textContent = String(text);
+    if (text != null) element.textContent = String(text);
     if (className) element.className = className;
     return element;
   };
@@ -66,7 +66,7 @@
     orderRows.replaceChildren();
     if (orders.length === 0) {
       const row = node('tr');
-      const cell = node('td', 'No hay pedidos de recogida pendientes o listos.', '');
+      const cell = node('td', 'No hay pedidos pendientes.', '');
       cell.colSpan = 7;
       row.append(cell);
       orderRows.append(row);
@@ -77,24 +77,39 @@
       [
         order.folio,
         order.customer,
-        `Sucursal #${order.branch_id}`,
+        order.branch_id === null ? 'Domicilio' : `Sucursal #${order.branch_id}`,
         money(order.total),
         `${statusLabel(order.payment_method)} · ${statusLabel(order.payment_status)}`,
       ].forEach((value) => row.append(node('td', value)));
-      const status = node('span', statusLabel(order.pickup_status), `store-ops-status${order.pickup_status === 'listo' ? ' is-ready' : ''}`);
+      const currentStatus = order.branch_id === null ? order.status : order.pickup_status;
+      const status = node('span', statusLabel(currentStatus), `store-ops-status${currentStatus === 'listo' ? ' is-ready' : ''}`);
       const statusCell = node('td');
       statusCell.append(status);
       row.append(statusCell);
       const actionCell = node('td', null, 'store-ops-row-action');
-      if (order.pickup_status === 'pendiente') {
-        const button = node('button', 'Marcar listo', 'secondary-button');
+      const addAction = (action, label) => {
+        const button = node('button', label, 'secondary-button');
         button.type = 'button';
         button.dataset.orderId = String(order.id);
-        button.dataset.storeAction = 'mark-ready';
+        button.dataset.storeAction = action;
+        button.dataset.summary = `${order.folio} · ${money(order.total)} · ${statusLabel(order.payment_method)}`;
         actionCell.append(button);
-      } else {
-        actionCell.textContent = 'Aviso enviado';
+      };
+      if (order.branch_id !== null && order.pickup_status === 'pendiente') addAction('mark_ready', 'Marcar listo');
+      if (order.payment_method === 'efectivo' && order.payment_status === 'pendiente') {
+        addAction(order.branch_id === null ? 'collect_delivery' : 'collect_pickup',
+          order.branch_id === null ? 'Confirmar entrega y cobro' : 'Confirmar recogida y cobro');
       }
+      if (order.branch_id === null && order.payment_status === 'pagado' && order.status === 'pendiente') {
+        addAction('deliver_paid', 'Confirmar entrega');
+      }
+      if (order.payment_method === 'transferencia' && order.payment_status === 'en_verificacion') {
+        addAction('verify_transfer', 'Verificar pago');
+        addAction('reject_transfer', 'Rechazar pago');
+      }
+      if (order.payment_status !== 'pagado' && order.status === 'pendiente' &&
+          (order.branch_id === null || order.pickup_status !== 'recogido')) addAction('cancel_order', 'Cancelar pedido');
+      if (!actionCell.childElementCount) actionCell.textContent = 'Sin acciones pendientes';
       row.append(actionCell);
       orderRows.append(row);
     });
@@ -206,17 +221,17 @@
     const button = event.target.closest('[data-store-action]');
     if (!button) return;
     const action = button.dataset.storeAction;
+    const reason = action === 'reject_transfer' ? window.prompt(`Motivo del rechazo: ${button.dataset.summary}`) : '';
+    if (reason === null) return;
+    if (action === 'reject_transfer' && !reason.trim()) {
+      error.textContent = 'Indica el motivo del rechazo.';
+      error.hidden = false;
+      return;
+    }
+    if (!window.confirm(`¿Confirmar ${button.textContent.toLowerCase()}?\n${button.dataset.summary}`)) return;
     button.disabled = true;
     try {
-      if (action === 'mark-ready') {
-        await postAction({ action, order_id: Number(button.dataset.orderId) });
-      } else if (action === 'moderate-review') {
-        await postAction({
-          action,
-          review_id: Number(button.dataset.reviewId),
-          status: button.dataset.reviewStatus,
-        });
-      }
+      await postAction({ action, order_id: Number(button.dataset.orderId), reason });
       await load();
     } catch (exception) {
       error.textContent = exception.message || 'No se pudo completar la acción.';

@@ -11,10 +11,12 @@ start_user_session();
 $appBasePath = app_base_path();
 $requestedNext = trim((string) ($_POST['next'] ?? $_GET['next'] ?? ''));
 $storeReturn = $requestedNext === 'tienda';
+$storeMode = ($_POST['mode'] ?? $_GET['mode'] ?? '') === 'presencial' ? 'presencial' : 'enlinea';
+$storeDestination = '/tienda.php?mode=' . $storeMode;
 
 if (isset($_SESSION['user_id'], $_SESSION['role'])) {
     if ($storeReturn && $_SESSION['role'] === 'cliente') {
-        header('Location: ' . $appBasePath . '/tienda.php');
+        header('Location: ' . $appBasePath . $storeDestination);
         exit;
     }
     $destination = match ($_SESSION['role']) {
@@ -155,7 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 unset($_SESSION['login_csrf']);
 
                 if ($storeReturn && $user['account_role'] === 'cliente') {
-                    header('Location: ' . $appBasePath . '/tienda.php');
+                    header('Location: ' . $appBasePath . $storeDestination);
                     exit;
                 }
                 $destination = match ($user['account_role']) {
@@ -246,6 +248,7 @@ $captcha = captcha_issue();
 
         <form class="login-form" method="post" action="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/login.php<?= $storeReturn ? '?next=tienda' : '' ?>">
           <?php if ($storeReturn): ?><input type="hidden" name="next" value="tienda"><?php endif; ?>
+          <?php if ($storeReturn): ?><input type="hidden" name="mode" value="<?= htmlspecialchars($storeMode, ENT_QUOTES, 'UTF-8') ?>"><?php endif; ?>
           <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['login_csrf'], ENT_QUOTES, 'UTF-8') ?>">
           <input type="hidden" name="captcha_nonce" value="<?= htmlspecialchars($captcha['nonce'], ENT_QUOTES, 'UTF-8') ?>">
           <label for="username">Usuario o correo electrónico</label>
@@ -265,7 +268,7 @@ $captcha = captcha_issue();
           <div class="input-wrap">
             <input id="captcha_answer" name="captcha_answer" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" aria-describedby="captcha-help" required>
           </div>
-          <div class="captcha-help" id="captcha-help">Escribe el resultado de la suma para continuar. <a href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/login.php<?= $storeReturn ? '?next=tienda' : '' ?>">Cambiar reto</a></div>
+          <div class="captcha-help" id="captcha-help">Escribe el resultado de la suma para continuar. <a href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/login.php<?= $storeReturn ? '?next=tienda&amp;mode=' . $storeMode : '' ?>">Cambiar reto</a></div>
           <button class="login-submit" type="submit"><span>Iniciar sesión</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
         </form>
         <a class="login-store-cta" href="<?= htmlspecialchars($appBasePath, ENT_QUOTES, 'UTF-8') ?>/tienda.php">

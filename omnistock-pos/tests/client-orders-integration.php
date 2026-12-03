@@ -64,13 +64,13 @@ $run = static function (string $name, callable $check) use (&$checks, &$failures
         $check();
         $checks++;
         fwrite(STDOUT, "PASS $name\n");
-    } catch (Throwable) {
+    } catch (Throwable $exception) {
         $failures[] = $name;
-        fwrite(STDERR, "FAIL $name\n");
+        fwrite(STDERR, "FAIL $name: {$exception->getMessage()}\n");
     }
 };
 
-$sessionFactory = static function (int $userId, string $username): array {
+$sessionFactory = static function (int $userId, string $username, string $role = 'cliente'): array {
     $sessionId = 'co' . bin2hex(random_bytes(16));
     $csrf = bin2hex(random_bytes(32));
     $orderToken = bin2hex(random_bytes(32));
@@ -80,10 +80,11 @@ $sessionFactory = static function (int $userId, string $username): array {
     }
     $_SESSION = [
         'user_id' => $userId,
-        'role' => 'cliente',
+        'role' => $role,
         'username' => $username,
         'store_csrf' => $csrf,
         'store_order_token' => $orderToken,
+        'store_operations_csrf' => $csrf,
     ];
     session_write_close();
     session_id('');
@@ -91,7 +92,7 @@ $sessionFactory = static function (int $userId, string $username): array {
     return ['id' => $sessionId, 'csrf' => $csrf, 'token' => $orderToken];
 };
 
-$request = static function (string $url, string $method, string $sessionId, array $payload = []): array {
+$request = static function (string $url, string $method, string $sessionId, array $payload = [], string $csrfHeader = ''): array {
     $headers = [
         'Cookie: PHPSESSID=' . $sessionId,
         'Accept: application/json',
@@ -99,6 +100,7 @@ $request = static function (string $url, string $method, string $sessionId, arra
     $body = '';
     if ($method === 'POST') {
         $headers[] = 'Content-Type: application/json';
+        if ($csrfHeader !== '') $headers[] = 'X-CSRF-Token: ' . $csrfHeader;
         $body = json_encode($payload, JSON_THROW_ON_ERROR);
     }
     $context = stream_context_create([
@@ -135,6 +137,7 @@ $fixtureUserIds = [];
 $productId = null;
 $triggerName = '';
 $productMap = [];
+$testPromoIds = [];
 $baseUrl = '';
 $ticketUrl = '';
 $userOne = null;
@@ -158,12 +161,12 @@ try {
         'INSERT INTO usuarios (nombre_usuario, password_hash, tipo_usuario)
          VALUES (:username, :password_hash, :role)'
     );
-    foreach (['buyer-one', 'buyer-two', 'rate-daily', 'rate-wait'] as $tag) {
+    foreach (['buyer-one', 'buyer-two', 'rate-daily', 'rate-wait', 'buyer-offer', 'admin'] as $tag) {
         $accountName = 'store-' . $tag . '-' . $suffix;
         $createUser->execute([
             'username' => $accountName,
             'password_hash' => password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT),
-            'role' => 'cliente',
+            'role' => $tag === 'admin' ? 'admin' : 'cliente',
         ]);
         $fixtureUserIds[$tag] = (int) $pdo->lastInsertId();
     }
@@ -190,6 +193,8 @@ try {
     $userTwo = $sessionFactory($fixtureUserIds['buyer-two'], 'buyer-two');
     $userRateDaily = $sessionFactory($fixtureUserIds['rate-daily'], 'rate-daily');
     $userRateCooldown = $sessionFactory($fixtureUserIds['rate-wait'], 'rate-wait');
+    $userOffer = $sessionFactory($fixtureUserIds['buyer-offer'], 'buyer-offer');
+    $adminSession = $sessionFactory($fixtureUserIds['admin'], 'admin', 'admin');
 
     $socket = stream_socket_server('tcp://127.0.0.1:0', $errorCode, $errorMessage);
     if (!is_resource($socket)) {
@@ -484,10 +489,12 @@ try {
             ($response['json']['order']['subtotal'] ?? null) !== 200 ||
             ($response['json']['order']['tax'] ?? null) !== 32 ||
             ($response['json']['order']['total'] ?? null) !== 232 ||
+            ($response['json']['order']['delivery_type'] ?? '') !== 'domicilio' ||
+            ($response['json']['order']['delivery_address'] ?? '') !== $payload['address'] ||
             ($response['json']['order']['folio'] ?? '') === '' ||
             substr((string) $response['json']['order']['folio'], 4, 8) !==
                 str_replace('-', '', substr((string) ($response['json']['order']['created_at'] ?? ''), 0, 10)) ||
-            ($response['json']['order']['status'] ?? '') !== 'entregado' ||
+            ($response['json']['order']['status'] ?? '') !== 'pendiente' ||
             $initialStock() !== 3 ||
             $orderCount($fixtureUserIds['buyer-one']) !== 1 ||
             $storedDetail === false ||
@@ -500,7 +507,8 @@ try {
             $storedOrder['referencia_pago'] !== null ||
             $storedOrder['pagado_en'] !== null
         ) {
-            throw new RuntimeException('Cash order totals, payment status or stock were not persisted correctly.');
+            throw new RuntimeException('Cash order totals, payment status or stock were not persisted correctly. HTTP ' .
+                $response['status'] . ': ' . ($response['json']['error'] ?? 'unexpected order data'));
         }
     });
 
@@ -755,6 +763,176 @@ try {
             throw new RuntimeException('The per-user daily or cooldown limit did not reject the request.');
         }
     });
+
+    $run('applies v17 idempotently and selects only eligible lowest promotion prices', static function () use ($pdo, $productId, $productMap, &$testPromoIds): void {
+        require_once __DIR__ . '/../config/promotions.php';
+        $count = (int) $pdo->query('SELECT COUNT(*) FROM omnistock_schema_migrations WHERE version = 17')->fetchColumn();
+        if ($count !== 1) throw new RuntimeException('Migration v17 must be recorded once.');
+        $insert = $pdo->prepare(
+            'INSERT INTO promociones (titulo, producto_id, categoria, porcentaje, precio_anterior, precio_promocional, vigente_desde, vigente_hasta, activa)
+             VALUES (:title, :product, :category, :percent, :previous, :price, :start, :end, :active)'
+        );
+        foreach ([
+            ['fixed', $productId, null, null, '100.00', '80.00', '2000-01-01 00:00:00', '2099-01-01 00:00:00', 1],
+            ['category', null, 'General', '10.00', null, null, '2000-01-01 00:00:00', '2099-01-01 00:00:00', 1],
+            ['inactive', $productId, null, null, '100.00', '1.00', '2000-01-01 00:00:00', '2099-01-01 00:00:00', 0],
+            ['expired', $productId, null, null, '100.00', '2.00', '2000-01-01 00:00:00', '2001-01-01 00:00:00', 1],
+        ] as [$title, $product, $category, $percent, $previous, $price, $start, $end, $active]) {
+            $insert->execute(compact('title', 'product', 'category', 'percent', 'previous', 'price', 'start', 'end', 'active'));
+            $testPromoIds[] = (int) $pdo->lastInsertId();
+        }
+        $offers = promotion_product_prices($pdo);
+        $offer = $offers[$productId] ?? null;
+        if ($offer === null || $offer['price_cents'] !== 8000 || $offer['original_price_cents'] !== 10000 || $offer['id'] !== $testPromoIds[0]) {
+            throw new RuntimeException('Only the lowest eligible current promotion should apply.');
+        }
+        $pdo->exec('UPDATE promociones SET activa = 0 WHERE id = ' . $testPromoIds[0]);
+        $offers = promotion_product_prices($pdo);
+        if (($offers[$productId]['price_cents'] ?? null) !== 9000) {
+            throw new RuntimeException('A category percentage must apply to the real product price.');
+        }
+        $pdo->exec('UPDATE promociones SET activa = 1 WHERE id = ' . $testPromoIds[0]);
+        $updateStock = $pdo->prepare('UPDATE productos SET ' . product_catalog_identifier($productMap['stock']) . ' = 5 WHERE ' . product_catalog_identifier($productMap['id']) . ' = :id');
+        $updateStock->execute(['id' => $productId]);
+    });
+
+    $run('rejects changed prices and applies the server promotion to a cash delivery ticket', static function () use ($request, $baseUrl, &$userOffer, $validPayload, $initialStock): void {
+        $payload = $validPayload($userOffer, 1);
+        $payload['items'][0]['expected_price_cents'] = 1;
+        $bad = $request($baseUrl, 'POST', $userOffer['id'], $payload);
+        if ($bad['status'] !== 409 || $initialStock() !== 5) throw new RuntimeException('Manipulated prices must be rejected without stock changes.');
+        $payload['items'][0]['expected_price_cents'] = 8000;
+        $response = $request($baseUrl, 'POST', $userOffer['id'], $payload);
+        $order = $response['json']['order'] ?? [];
+        if ($response['status'] !== 200 || ($order['subtotal'] ?? null) !== 80 || ($order['tax'] ?? null) !== 12.8 ||
+            ($order['status'] ?? '') !== 'pendiente' || ($order['payment_status'] ?? '') !== 'pendiente' ||
+            !isset($order['folio'], $order['delivery_address']) || $initialStock() !== 4 ||
+            str_contains(strtolower($response['body']), '"pin"') || str_contains(strtolower($response['body']), '"cvv"')) {
+            throw new RuntimeException('The discounted order and ticket must use server totals and contain no card data.');
+        }
+        $userOffer['order_id'] = (int) $order['id'];
+        $userOffer['token'] = (string) $response['json']['order_token'];
+    });
+
+    $run('restricts cash collection to admins and records an idempotent payment transition', static function () use ($pdo, $request, $baseUrl, $userOffer, $adminSession): void {
+        $adminUrl = str_replace('client-orders.php', 'admin-store-operations.php', $baseUrl);
+        $payload = ['action' => 'collect_delivery', 'order_id' => $userOffer['order_id']];
+        $denied = $request($adminUrl, 'POST', $userOffer['id'], $payload, $userOffer['csrf']);
+        $first = $request($adminUrl, 'POST', $adminSession['id'], $payload, $adminSession['csrf']);
+        $second = $request($adminUrl, 'POST', $adminSession['id'], $payload, $adminSession['csrf']);
+        $statement = $pdo->prepare('SELECT estado, estado_pago, pagado_en FROM pedidos_clientes WHERE id = :id');
+        $statement->execute(['id' => $userOffer['order_id']]);
+        $order = $statement->fetch();
+        $events = $pdo->prepare("SELECT COUNT(*) FROM pedido_pagos_eventos WHERE pedido_id = :id AND estado_nuevo = 'pagado'");
+        $events->execute(['id' => $userOffer['order_id']]);
+        if ($denied['status'] !== 403 || $first['status'] !== 200 || $second['status'] !== 200 ||
+            $order['estado'] !== 'entregado' || $order['estado_pago'] !== 'pagado' || $order['pagado_en'] === null ||
+            (int) $events->fetchColumn() !== 1) {
+            throw new RuntimeException('Only admins may collect once, atomically recording payment.');
+        }
+        $cancel = $request($adminUrl, 'POST', $adminSession['id'], ['action' => 'cancel_order', 'order_id' => $userOffer['order_id']], $adminSession['csrf']);
+        if ($cancel['status'] !== 409) throw new RuntimeException('Paid orders cannot be cancelled automatically.');
+    });
+
+    $run('expires offers and requires an active pickup branch', static function () use ($pdo, $request, $baseUrl, $testPromoIds, $userOffer, $validPayload, $initialStock): void {
+        $pdo->exec('UPDATE promociones SET activa = 0 WHERE id IN (' . implode(',', array_map('intval', $testPromoIds)) . ')');
+        $pdo->exec('UPDATE pedidos_clientes SET creado_en = DATE_SUB(NOW(), INTERVAL 31 SECOND) WHERE id = ' . (int) $userOffer['order_id']);
+        $payload = $validPayload($userOffer, 1);
+        $payload['items'][0]['expected_price_cents'] = 8000;
+        $response = $request($baseUrl, 'POST', $userOffer['id'], $payload);
+        if ($response['status'] !== 409 || $initialStock() !== 4) throw new RuntimeException('Expired offers must be rejected before stock changes.');
+        $payload['items'][0]['expected_price_cents'] = 10000;
+        $payload['delivery_type'] = 'pickup';
+        $response = $request($baseUrl, 'POST', $userOffer['id'], $payload);
+        if ($response['status'] !== 422 || $initialStock() !== 4) throw new RuntimeException('Pickup requires an active branch.');
+        $offersUrl = str_replace('client-orders.php', 'promotions.php', $baseUrl);
+        $offers = $request($offersUrl, 'GET', $userOffer['id']);
+        if ($offers['status'] !== 200 || ($offers['json']['promotions'] ?? null) !== []) {
+            throw new RuntimeException('Expired and inactive promotions must not appear publicly.');
+        }
+    });
+
+    $run('pickup confirmation does not collect cash and admin can collect once', static function () use ($pdo, $request, $baseUrl, &$userOffer, $adminSession, $validPayload): void {
+        $payload = $validPayload($userOffer, 1);
+        $payload['delivery_type'] = 'pickup';
+        $payload['pickup_branch_id'] = (int) $pdo->query('SELECT id FROM sucursales WHERE activa = 1 LIMIT 1')->fetchColumn();
+        $cardPayload = $payload;
+        $cardPayload['payment_method'] = 'tarjeta';
+        $cardPayload['demo_card_authorized'] = true;
+        $card = $request($baseUrl, 'POST', $userOffer['id'], $cardPayload);
+        if ($card['status'] !== 422) {
+            throw new RuntimeException('Pickup must remain pending for payment at the branch.');
+        }
+        $purchase = $request($baseUrl, 'POST', $userOffer['id'], $payload);
+        $order = $purchase['json']['order'] ?? [];
+        if ($purchase['status'] !== 200 || ($order['payment_status'] ?? '') !== 'pendiente' || empty($order['pickup']['code'])) {
+            throw new RuntimeException('Pickup must include a code and pending cash payment.');
+        }
+        $userOffer['token'] = (string) $purchase['json']['order_token'];
+        $userOffer['pickup_order_id'] = (int) $order['id'];
+        $confirm = $request($baseUrl, 'POST', $userOffer['id'], [
+            'csrf_token' => $userOffer['csrf'], 'order_token' => $userOffer['token'],
+            'action' => 'confirm_pickup', 'order_id' => $order['id'], 'pickup_code' => $order['pickup']['code'],
+        ]);
+        $query = $pdo->prepare('SELECT pickup_status, estado_pago FROM pedidos_clientes WHERE id = :id');
+        $query->execute(['id' => $order['id']]);
+        $before = $query->fetch();
+        $adminUrl = str_replace('client-orders.php', 'admin-store-operations.php', $baseUrl);
+        $collected = $request($adminUrl, 'POST', $adminSession['id'], ['action' => 'collect_pickup', 'order_id' => $order['id']], $adminSession['csrf']);
+        $query->execute(['id' => $order['id']]);
+        $after = $query->fetch();
+        if ($confirm['status'] !== 200 || $before['pickup_status'] !== 'recogido' || $before['estado_pago'] !== 'pendiente' ||
+            $collected['status'] !== 200 || $after['pickup_status'] !== 'recogido' || $after['estado_pago'] !== 'pagado') {
+            throw new RuntimeException('Client pickup and admin collection must remain separate.');
+        }
+    });
+
+    $run('verifies or rejects transfers only through an admin', static function () use ($pdo, $request, $baseUrl, $adminSession, $userTwo, $fixtureUserIds): void {
+        $adminUrl = str_replace('client-orders.php', 'admin-store-operations.php', $baseUrl);
+        $verified = $request($adminUrl, 'POST', $adminSession['id'], ['action' => 'verify_transfer', 'order_id' => $userTwo['transfer_order_id']], $adminSession['csrf']);
+        $insert = $pdo->prepare("INSERT INTO pedidos_clientes (usuario_id, folio, estado, subtotal, iva, total, nombre_cliente, correo, telefono, direccion, metodo_pago, estado_pago) VALUES (:user, :folio, 'pendiente', 1, 0.16, 1.16, 'Test', 'test@example.test', '5551234567', 'Calle prueba', 'transferencia', 'en_verificacion')");
+        $insert->execute(['user' => $fixtureUserIds['buyer-two'], 'folio' => 'WEB-T' . strtoupper(bin2hex(random_bytes(5)))]);
+        $rejectId = (int) $pdo->lastInsertId();
+        $missingReason = $request($adminUrl, 'POST', $adminSession['id'], ['action' => 'reject_transfer', 'order_id' => $rejectId], $adminSession['csrf']);
+        $rejected = $request($adminUrl, 'POST', $adminSession['id'], ['action' => 'reject_transfer', 'order_id' => $rejectId, 'reason' => 'No se encontró el depósito'], $adminSession['csrf']);
+        $query = $pdo->prepare('SELECT estado_pago, pagado_en FROM pedidos_clientes WHERE id = :id');
+        $query->execute(['id' => $userTwo['transfer_order_id']]);
+        $paid = $query->fetch();
+        $query->execute(['id' => $rejectId]);
+        $failed = $query->fetch();
+        if ($verified['status'] !== 200 || $missingReason['status'] !== 422 || $rejected['status'] !== 200 ||
+            $paid['estado_pago'] !== 'pagado' || $paid['pagado_en'] === null ||
+            $failed['estado_pago'] !== 'fallido' || $failed['pagado_en'] !== null) {
+            throw new RuntimeException('Transfer verification and rejection must persist correct payment states.');
+        }
+    });
+
+    $run('cancels unpaid orders once and restores stock without allowing unpaid delivery', static function () use ($pdo, $request, $baseUrl, $adminSession, $userOffer, $validPayload, $initialStock): void {
+        $pdo->exec('UPDATE pedidos_clientes SET creado_en = DATE_SUB(NOW(), INTERVAL 31 SECOND) WHERE id = ' . (int) $userOffer['pickup_order_id']);
+        $payload = $validPayload($userOffer, 1);
+        $payload['delivery_type'] = 'pickup';
+        $payload['pickup_branch_id'] = (int) $pdo->query('SELECT id FROM sucursales WHERE activa = 1 LIMIT 1')->fetchColumn();
+        $purchase = $request($baseUrl, 'POST', $userOffer['id'], $payload);
+        $orderId = (int) ($purchase['json']['order']['id'] ?? 0);
+        $stockAfterPurchase = $initialStock();
+        $adminUrl = str_replace('client-orders.php', 'admin-store-operations.php', $baseUrl);
+        $delivery = $request($adminUrl, 'POST', $adminSession['id'], ['action' => 'deliver_paid', 'order_id' => $orderId], $adminSession['csrf']);
+        $cancel = $request($adminUrl, 'POST', $adminSession['id'], ['action' => 'cancel_order', 'order_id' => $orderId], $adminSession['csrf']);
+        $again = $request($adminUrl, 'POST', $adminSession['id'], ['action' => 'cancel_order', 'order_id' => $orderId], $adminSession['csrf']);
+        $confirm = $request($baseUrl, 'POST', $userOffer['id'], [
+            'csrf_token' => $userOffer['csrf'], 'order_token' => $purchase['json']['order_token'] ?? '',
+            'action' => 'confirm_pickup', 'order_id' => $orderId,
+            'pickup_code' => $purchase['json']['order']['pickup']['code'] ?? '',
+        ]);
+        $query = $pdo->prepare('SELECT estado, estado_pago, pickup_status FROM pedidos_clientes WHERE id = :id');
+        $query->execute(['id' => $orderId]);
+        $order = $query->fetch();
+        if ($purchase['status'] !== 200 || $delivery['status'] !== 409 || $cancel['status'] !== 200 || $again['status'] !== 200 ||
+            $confirm['status'] !== 409 || $order['pickup_status'] !== 'pendiente' ||
+            $order['estado'] !== 'cancelado' || $order['estado_pago'] !== 'fallido' || $initialStock() !== $stockAfterPurchase + 1) {
+            throw new RuntimeException('Cancellation must restore stock once and reject unpaid delivery.');
+        }
+    });
 } finally {
     if (is_resource($server)) {
         proc_terminate($server);
@@ -771,7 +949,14 @@ try {
     }
     if ($fixtureUserIds !== []) {
         try {
+            if ($testPromoIds !== []) {
+                $ids = implode(',', array_map('intval', $testPromoIds));
+                $pdo->exec('DELETE FROM promocion_productos WHERE promocion_id IN (' . $ids . ')');
+                $pdo->exec('DELETE FROM promociones WHERE id IN (' . $ids . ')');
+            }
             $placeholders = implode(', ', array_fill(0, count($fixtureUserIds), '?'));
+            $deleteEvents = $pdo->prepare('DELETE e FROM pedido_pagos_eventos AS e INNER JOIN pedidos_clientes AS o ON o.id = e.pedido_id WHERE o.usuario_id IN (' . $placeholders . ')');
+            $deleteEvents->execute(array_values($fixtureUserIds));
             $deleteDetails = $pdo->prepare(
                 'DELETE d FROM pedido_detalle AS d
                  INNER JOIN pedidos_clientes AS o ON o.id = d.pedido_id

@@ -17,6 +17,7 @@ require_once __DIR__ . '/../config/checkout_rate_limit.php';
 require_once __DIR__ . '/../config/reviews.php';
 require_once __DIR__ . '/../config/client_orders.php';
 require_once __DIR__ . '/../config/captcha.php';
+require_once __DIR__ . '/../config/promotions.php';
 
 $withEnvironment = static function (array $values, callable $check): void {
     $previousValues = [];
@@ -39,6 +40,17 @@ $withEnvironment = static function (array $values, callable $check): void {
 };
 
 $checks = [
+    'calculates category discounts in integer cents without increasing prices' => static function (): void {
+        if (promotion_percent_price_cents(10005, 1250) !== 8754 || promotion_percent_price_cents(1, 1) !== 1) {
+            throw new RuntimeException('Percentage discounts must round in cents and never increase the price.');
+        }
+        try {
+            promotion_percent_price_cents(1000, 10000);
+        } catch (InvalidArgumentException) {
+            return;
+        }
+        throw new RuntimeException('A 100 percent category discount must be rejected.');
+    },
     'accepts a captcha only once and keeps its answer out of session' => static function (): void {
         $_SESSION = [];
         $challenge = captcha_issue();

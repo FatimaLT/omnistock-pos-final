@@ -11,11 +11,11 @@ function store_operations_metrics(PDO $pdo): array
            AND creado_en < CURRENT_DATE + INTERVAL 1 DAY"
     )->fetch(PDO::FETCH_ASSOC);
     $pickup = $pdo->query(
-        "SELECT SUM(pickup_status = 'pendiente') AS pickup_pending,
-                SUM(pickup_status = 'listo') AS pickup_ready,
+        "SELECT SUM(pickup_branch_id IS NOT NULL AND pickup_status = 'pendiente') AS pickup_pending,
+                SUM(pickup_branch_id IS NOT NULL AND pickup_status = 'listo') AS pickup_ready,
                 SUM(estado_pago = 'en_verificacion') AS payment_verification
          FROM pedidos_clientes
-         WHERE pickup_branch_id IS NOT NULL"
+         WHERE estado <> 'cancelado'"
     )->fetch(PDO::FETCH_ASSOC);
     $survey = $pdo->query(
         'SELECT COUNT(*) AS response_count,

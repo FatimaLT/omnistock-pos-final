@@ -1099,6 +1099,75 @@ function initialize_database_schema(PDO $pdo): void
             $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (16)');
         }
 
+        $promotionsMigration = $pdo->prepare('SELECT 1 FROM omnistock_schema_migrations WHERE version = 17');
+        $promotionsMigration->execute();
+        if ($promotionsMigration->fetchColumn() === false) {
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS promociones (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    titulo VARCHAR(160) NOT NULL,
+                    descripcion VARCHAR(500) NOT NULL DEFAULT '',
+                    producto_id VARCHAR(100) NULL,
+                    categoria VARCHAR(160) NULL,
+                    porcentaje DECIMAL(5,2) NULL,
+                    precio_anterior DECIMAL(12,2) NULL,
+                    precio_promocional DECIMAL(12,2) NULL,
+                    vigente_desde DATETIME NOT NULL,
+                    vigente_hasta DATETIME NOT NULL,
+                    activa TINYINT(1) NOT NULL DEFAULT 0,
+                    creada_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    actualizada_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    KEY idx_promociones_vigencia (activa, vigente_desde, vigente_hasta),
+                    KEY idx_promociones_producto (producto_id)
+                ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            );
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS promocion_productos (
+                    promocion_id BIGINT UNSIGNED NOT NULL,
+                    producto_id VARCHAR(100) NOT NULL,
+                    PRIMARY KEY (promocion_id, producto_id),
+                    KEY idx_promocion_productos_producto (producto_id)
+                ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+            );
+            $pdo->exec(
+                'CREATE TABLE IF NOT EXISTS pedido_pagos_eventos (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    pedido_id BIGINT UNSIGNED NOT NULL,
+                    estado_anterior VARCHAR(32) NOT NULL,
+                    estado_nuevo VARCHAR(32) NOT NULL,
+                    metodo_pago VARCHAR(32) NOT NULL,
+                    actor_user_id BIGINT UNSIGNED NOT NULL,
+                    motivo VARCHAR(500) NOT NULL,
+                    creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    KEY idx_pedido_pagos_eventos_pedido (pedido_id)
+                ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+            );
+            foreach ([
+                'promociones' => ['id', 'titulo', 'descripcion', 'producto_id', 'categoria', 'porcentaje', 'precio_anterior', 'precio_promocional', 'vigente_desde', 'vigente_hasta', 'activa', 'creada_en', 'actualizada_en'],
+                'promocion_productos' => ['promocion_id', 'producto_id'],
+                'pedido_pagos_eventos' => ['id', 'pedido_id', 'estado_anterior', 'estado_nuevo', 'metodo_pago', 'actor_user_id', 'motivo', 'creado_en'],
+            ] as $table => $requiredColumns) {
+                $query = $pdo->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table');
+                $query->execute(['table' => $table]);
+                if (array_diff($requiredColumns, $query->fetchAll(PDO::FETCH_COLUMN))) {
+                    throw new RuntimeException('El esquema de promociones y pagos está incompleto.');
+                }
+            }
+            foreach ([
+                'promociones' => ['idx_promociones_vigencia' => [false, ['activa', 'vigente_desde', 'vigente_hasta']], 'idx_promociones_producto' => [false, ['producto_id']]],
+                'promocion_productos' => ['PRIMARY' => [true, ['promocion_id', 'producto_id']], 'idx_promocion_productos_producto' => [false, ['producto_id']]],
+                'pedido_pagos_eventos' => ['idx_pedido_pagos_eventos_pedido' => [false, ['pedido_id']]],
+            ] as $table => $requiredIndexes) {
+                $indexes = omni_table_indexes($pdo, $table);
+                foreach ($requiredIndexes as $name => [$unique, $columns]) {
+                    if (!isset($indexes[$name]) || $indexes[$name]['unique'] !== $unique || $indexes[$name]['columns'] !== $columns) {
+                        throw new RuntimeException('Un índice de promociones o pagos falta o es incompatible.');
+                    }
+                }
+            }
+            $pdo->exec('INSERT INTO omnistock_schema_migrations (version) VALUES (17)');
+        }
+
         omni_seed_configured_users($pdo);
         $initialized = true;
     } finally {

@@ -45,6 +45,15 @@ body.storefront-body textarea { -webkit-tap-highlight-color: transparent; }
 body.storefront-body button { color: inherit; }
 
 .store-app { min-height: 100vh; overflow: clip; }
+.store-purchase-mode { display: flex; flex-wrap: wrap; gap: 12px; max-width: 1200px; margin: 20px auto 0; padding: 0 24px; border: 0; }
+.store-purchase-mode legend { margin-bottom: 10px; color: #1b2a42; font-size: 15px; font-weight: 700; }
+.store-purchase-mode label { display: flex; flex: 1 1 180px; align-items: center; gap: 10px; padding: 12px; border: 1px solid #dce5ef; border-radius: 12px; background: #fff; cursor: pointer; }
+.store-purchase-mode label:has(input:checked) { border-color: #1769e0; background: #f3f7ff; }
+.store-purchase-mode input:focus-visible { outline: 3px solid #1769e0; outline-offset: 3px; }
+.store-purchase-mode span { display: grid; gap: 3px; }
+.store-purchase-mode small { color: #53677f; }
+.store-payment-option[hidden] { display: none; }
+.store-offer-badge { display: inline-block; width: fit-content; padding: 4px 8px; border-radius: 999px; color: #1555a5; background: #e7f1ff; font-size: 11px; font-weight: 700; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 .store-skip-link { position: fixed; z-index: 100; top: 10px; left: 10px; padding: 11px 15px; border-radius: 10px; color: #fff; background: #123d77; box-shadow: var(--store-shadow); text-decoration: none; transform: translateY(-160%); transition: transform .18s; }
 .store-skip-link:focus { transform: translateY(0); }
@@ -410,6 +419,8 @@ body.storefront-body .store-search button:hover { transform: translateY(-1px); b
 .store-confirmation-folio { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 13px; border: 1px dashed #cbd8e7; border-radius: 11px; color: #75849a; background: #f9fbfe; font-size: 11px; }
 .store-confirmation-folio strong { color: #283c57; font-size: 13px; letter-spacing: .3px; }
 .store-confirmation-lines { display: grid; gap: 7px; max-height: 130px; overflow: auto; margin: 14px 0; text-align: left; }
+.store-confirmation-amounts { display: grid; grid-template-columns: 1fr auto; gap: 8px; color: #53677f; font-size: 12px; text-align: left; }
+.store-confirmation-amounts strong { text-align: right; }
 .store-confirmation-line { display: flex; justify-content: space-between; gap: 12px; color: #687890; font-size: 11px; }
 .store-confirmation-total { display: flex; justify-content: space-between; margin: 14px 0 18px; padding-top: 13px; border-top: 1px solid #e8edf4; color: #41536c; font-size: 13px; font-weight: 700; }
 .store-confirmation-total strong { color: #1a2e47; font-size: 19px; }
@@ -605,6 +616,14 @@ body.storefront-body :focus-visible { outline: 3px solid rgba(23, 105, 224, .38)
 .store-payment-summary-total strong { color: #172b45; font-size: 19px; }
 .store-confirmation-payment { display: grid; gap: 5px; margin: 12px 0 16px; padding: 12px; border-radius: 11px; color: #53677f; background: #f3f7fc; font-size: 11px; line-height: 1.5; text-align: left; }
 .store-confirmation-payment strong { color: #2e4560; }
+
+@media print {
+  .store-app:has(#store-confirmation-dialog[open]) > :not(#store-confirmation-dialog) { display: none; }
+  .store-app #store-confirmation-dialog[open] { position: static; width: 100%; max-height: none; overflow: visible; border: 0; box-shadow: none; }
+  #store-confirmation-dialog[open] .store-confirmation-lines { max-height: none; overflow: visible; }
+  #store-confirmation-dialog[open] button,
+  #store-confirmation-dialog[open] a { display: none; }
+}
 .store-processing-overlay { position: fixed; z-index: 120; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(17, 34, 57, .38); backdrop-filter: blur(5px); }
 .store-processing-overlay[hidden] { display: none; }
 .store-processing-card { display: grid; justify-items: center; gap: 10px; width: min(320px, 100%); padding: 28px 22px; border: 1px solid #e3ebf5; border-radius: 18px; color: #263b56; background: #fff; box-shadow: 0 24px 70px rgba(15,35,65,.2); text-align: center; }

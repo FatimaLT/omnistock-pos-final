@@ -58,6 +58,7 @@ $orderToken = $escape($_SESSION['store_order_token']);
     id="store-app"
     data-base-path="<?= $base ?>"
     data-catalog-url="<?= $base ?>/api/products.php"
+    data-promotions-url="<?= $base ?>/api/promotions.php"
     data-orders-url="<?= $base ?>/api/client-orders.php"
     data-order-ticket-url="<?= $base ?>/client-order-ticket.php"
     data-pickup-url="<?= $base ?>/api/pickup-points.php"
@@ -70,6 +71,7 @@ $orderToken = $escape($_SESSION['store_order_token']);
     data-can-order="<?= $canOrder ? 'true' : 'false' ?>"
     data-cart-owner="<?= $canOrder ? (int) $user['id'] : 'guest' ?>"
     data-login-url="<?= $base ?>/login.php?next=tienda"
+    data-purchase-mode="<?= ($_GET['mode'] ?? '') === 'presencial' ? 'presencial' : 'enlinea' ?>"
   >
     <header class="store-header">
       <a class="store-brand" href="<?= $base ?>/tienda.php">
@@ -111,6 +113,12 @@ $orderToken = $escape($_SESSION['store_order_token']);
     </nav>
 
     <main>
+      <fieldset class="store-purchase-mode">
+        <legend>¿Cómo quieres comprar?</legend>
+        <label><input type="radio" name="purchase_mode" value="enlinea" <?= ($_GET['mode'] ?? '') !== 'presencial' ? 'checked' : '' ?>><span><strong>En línea</strong><small>Entrega a domicilio</small></span></label>
+        <label><input type="radio" name="purchase_mode" value="presencial" <?= ($_GET['mode'] ?? '') === 'presencial' ? 'checked' : '' ?>><span><strong>Presencial</strong><small>Recoger y pagar en sucursal</small></span></label>
+        <?php if (!$canOrder && $user['role'] === 'invitado'): ?><button class="store-secondary-button" type="button" id="store-mode-login">Iniciar sesión para comprar</button><?php endif; ?>
+      </fieldset>
       <section class="store-hero" aria-labelledby="store-hero-title">
         <div class="store-hero-copy">
           <p class="store-eyebrow"><span aria-hidden="true">✦</span> TODO LO QUE NECESITAS, EN UN SOLO LUGAR</p>
@@ -195,6 +203,10 @@ $orderToken = $escape($_SESSION['store_order_token']);
         </section>
       <?php endif; ?>
 
+      <section class="store-catalog-section" id="store-offers" aria-labelledby="store-offers-title">
+        <div class="store-section-heading"><div><p class="store-eyebrow">PROMOCIONES VIGENTES</p><h2 id="store-offers-title">OFERTONES</h2><p id="store-offers-status" role="status">Cargando ofertas…</p></div></div>
+        <div class="store-product-grid" id="store-offers-grid"></div>
+      </section>
       <section class="store-catalog-section" id="store-catalog" aria-labelledby="store-catalog-title">
         <div class="store-section-heading">
           <div>
@@ -311,8 +323,8 @@ $orderToken = $escape($_SESSION['store_order_token']);
             </label>
             <fieldset class="store-delivery-options">
               <legend>¿Cómo recibes tu pedido?</legend>
-              <label><input type="radio" name="delivery_type" value="pickup" checked><span><strong>Recoger en sucursal</strong><small>Elegir punto de recogida</small></span></label>
-              <label><input type="radio" name="delivery_type" value="domicilio"><span><strong>Entrega a domicilio</strong><small>Demostración sin costo</small></span></label>
+              <label><input type="radio" name="delivery_type" value="pickup"><span><strong>Recoger en sucursal</strong><small>Elegir punto de recogida</small></span></label>
+              <label><input type="radio" name="delivery_type" value="domicilio" checked><span><strong>Entrega a domicilio</strong><small>Demostración sin costo</small></span></label>
             </fieldset>
             <section class="store-pickup-section" id="store-pickup-section" aria-label="Sucursales de recogida">
               <button class="store-secondary-button" id="store-use-location" type="button">Usar mi ubicación</button>
@@ -412,15 +424,18 @@ $orderToken = $escape($_SESSION['store_order_token']);
       <dialog class="store-dialog store-confirmation-dialog" id="store-confirmation-dialog" aria-labelledby="store-confirmation-title">
         <div class="store-confirmation-mark" aria-hidden="true">✓</div>
         <p class="store-eyebrow">¡LISTO!</p>
-        <h2 id="store-confirmation-title">Pedido confirmado: tus productos te llegaron</h2>
+        <h2 id="store-confirmation-title">Pedido confirmado</h2>
         <p class="store-confirmation-copy" id="store-confirmation-copy"></p>
         <div class="store-confirmation-folio"><span>Folio de pedido</span><strong id="store-confirmation-folio"></strong></div>
+        <div class="store-confirmation-payment" id="store-confirmation-delivery"></div>
         <div class="store-confirmation-lines" id="store-confirmation-lines"></div>
+        <div class="store-confirmation-amounts"><span>Subtotal</span><strong id="store-confirmation-subtotal"></strong><span>IVA (16%)</span><strong id="store-confirmation-tax"></strong></div>
         <div class="store-confirmation-total"><span>Total</span><strong id="store-confirmation-total"></strong></div>
         <div class="store-confirmation-payment" id="store-confirmation-payment"></div>
+        <button class="store-secondary-button store-full-button" id="store-confirmation-print" type="button">Imprimir ticket</button>
         <a class="store-secondary-button store-order-ticket-link" id="store-confirmation-ticket" target="_blank" rel="noopener" hidden>Ver / imprimir ticket</a>
         <button class="store-secondary-button store-full-button" id="store-confirmation-track" type="button">Ver dónde estará mi pedido</button>
-        <button class="store-primary-button store-full-button" id="store-continue-shopping" type="button">Seguir comprando</button>
+        <button class="store-primary-button store-full-button" id="store-continue-shopping" type="button">Cerrar y seguir comprando</button>
       </dialog>
       <div class="store-processing-overlay" id="store-processing-overlay" hidden role="status" aria-live="assertive" aria-atomic="true">
         <div class="store-processing-card"><span class="store-processing-spinner" aria-hidden="true"></span><strong>Procesando pago</strong><small>Espera un momento, no cierres esta ventana.</small></div>

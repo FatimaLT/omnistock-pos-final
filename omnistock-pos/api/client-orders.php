@@ -10,6 +10,7 @@ require_once __DIR__ . '/../config/product_catalog.php';
 require_once __DIR__ . '/../config/client_orders.php';
 require_once __DIR__ . '/../config/branch_store.php';
 require_once __DIR__ . '/../config/payment.php';
+require_once __DIR__ . '/../config/promotions.php';
 
 start_user_session();
 
@@ -352,7 +353,7 @@ if (($input['action'] ?? '') === 'confirm_pickup') {
     try {
         $pdo->beginTransaction();
         $orderQuery = $pdo->prepare(
-            'SELECT id, folio, pickup_code, pickup_status, survey_completed
+            'SELECT id, folio, estado, pickup_code, pickup_status, survey_completed
              FROM pedidos_clientes
              WHERE id = :order_id AND usuario_id = :user_id
              FOR UPDATE'
@@ -362,6 +363,10 @@ if (($input['action'] ?? '') === 'confirm_pickup') {
         if ($order === false) {
             $pdo->rollBack();
             client_orders_reject('El pedido no pertenece a esta cuenta.', 404);
+        }
+        if ($order['estado'] === 'cancelado') {
+            $pdo->rollBack();
+            client_orders_reject('Un pedido cancelado no se puede recoger.', 409);
         }
         if ($pickupCode === '' || !hash_equals(strtoupper((string) $order['pickup_code']), $pickupCode)) {
             $pdo->rollBack();
@@ -439,6 +444,9 @@ try {
     if (!in_array($deliveryType, ['pickup', 'domicilio'], true)) {
         throw new InvalidArgumentException('Selecciona recogida en sucursal o entrega a domicilio.');
     }
+    if ($deliveryType === 'pickup' && $paymentMethod !== 'efectivo') {
+        throw new InvalidArgumentException('Para recoger en sucursal, el pago queda pendiente en caja.');
+    }
     $pickupBranchId = null;
     $pickupBranch = null;
     if ($deliveryType === 'pickup') {
@@ -467,6 +475,19 @@ try {
     }
 
     $pdo->beginTransaction();
+
+    $promotionalPrices = promotion_product_prices($pdo, true);
+    $expectedPrices = [];
+    foreach ($input['items'] as $submittedItem) {
+        if (array_key_exists('expected_price_cents', $submittedItem)) {
+            $expected = $submittedItem['expected_price_cents'];
+            $key = (string) $submittedItem['id'];
+            if (!is_int($expected) || $expected < 0 || (isset($expectedPrices[$key]) && $expectedPrices[$key] !== $expected)) {
+                throw new InvalidArgumentException('El precio del carrito no es válido. Actualiza el carrito.');
+            }
+            $expectedPrices[$key] = $expected;
+        }
+    }
 
     $userLock = $pdo->prepare('SELECT id FROM usuarios WHERE id = :user_id FOR UPDATE');
     $userLock->execute(['user_id' => $userId]);
@@ -532,6 +553,16 @@ try {
         }
 
         $unitPriceCents = client_order_price_cents($product['product_price']);
+        $offer = $promotionalPrices[(string) $product['product_id']] ?? null;
+        if ($offer !== null) {
+            if ($offer['original_price_cents'] !== $unitPriceCents) {
+                throw new DomainException('El precio cambió. Actualiza el carrito antes de continuar.');
+            }
+            $unitPriceCents = $offer['price_cents'];
+        }
+        if (isset($expectedPrices[(string) $product['product_id']]) && $expectedPrices[(string) $product['product_id']] !== $unitPriceCents) {
+            throw new DomainException('Una oferta o precio cambió. Actualiza el carrito antes de continuar.');
+        }
         $lineSubtotalCents = $unitPriceCents * $quantity;
         if ($lineSubtotalCents > 999999999999 || $subtotalCents > 999999999999 - $lineSubtotalCents) {
             throw new InvalidArgumentException('El importe del pedido excede el límite permitido.');
@@ -550,6 +581,9 @@ try {
     $totals = client_order_totals($subtotalCents);
     if ($totals['total_cents'] > 999999999999) {
         throw new InvalidArgumentException('El importe del pedido excede el límite permitido.');
+    }
+    if ($totals['total_cents'] === 0) {
+        $paymentStatus = 'pagado';
     }
 
     $updatedStock = [];
@@ -601,7 +635,7 @@ try {
             $insertOrder->execute([
                 'user_id' => $userId,
                 'folio' => $folio,
-                'status' => $deliveryType === 'pickup' ? 'pendiente' : 'entregado',
+                'status' => 'pendiente',
                 'subtotal' => client_order_money($totals['subtotal_cents']),
                 'tax' => client_order_money($totals['tax_cents']),
                 'total' => client_order_money($totals['total_cents']),
@@ -616,7 +650,7 @@ try {
                 'payment_method' => $paymentMethod,
                 'payment_status' => $paymentStatus,
                 'payment_reference' => $paymentReference,
-                'paid_at' => $paymentMethod === 'tarjeta' ? $createdAt : null,
+                'paid_at' => $paymentStatus === 'pagado' ? $createdAt : null,
             ]);
             $orderId = (int) $pdo->lastInsertId();
             break;
@@ -629,6 +663,19 @@ try {
     if ($orderId === false) {
         throw new RuntimeException('No se pudo asignar un folio al pedido.');
     }
+
+    $paymentEvent = $pdo->prepare(
+        'INSERT INTO pedido_pagos_eventos (pedido_id, estado_anterior, estado_nuevo, metodo_pago, actor_user_id, motivo)
+         VALUES (:order_id, :previous, :next, :method, :actor, :reason)'
+    );
+    $paymentEvent->execute([
+        'order_id' => $orderId,
+        'previous' => 'creado',
+        'next' => $paymentStatus,
+        'method' => $paymentMethod,
+        'actor' => $userId,
+        'reason' => $totals['total_cents'] === 0 ? 'Sin cargo' : 'Creación del pedido',
+    ]);
 
     $insertDetail = $pdo->prepare(
         'INSERT INTO pedido_detalle
@@ -659,16 +706,18 @@ try {
         'order' => [
             'id' => $orderId,
             'folio' => $folio,
-            'status' => $deliveryType === 'pickup' ? 'pendiente' : 'entregado',
+            'status' => 'pendiente',
             'subtotal' => $totals['subtotal_cents'] / 100,
             'tax' => $totals['tax_cents'] / 100,
             'tax_rate' => 16,
             'total' => $totals['total_cents'] / 100,
             'created_at' => $createdAt,
+            'delivery_type' => $deliveryType,
+            'delivery_address' => $deliveryType === 'domicilio' ? $contact['address'] : null,
             'payment_method' => $paymentMethod,
             'payment_status' => $paymentStatus,
             'payment_reference' => $paymentReference,
-            'paid_at' => $paymentMethod === 'tarjeta' ? $createdAt : null,
+            'paid_at' => $paymentStatus === 'pagado' ? $createdAt : null,
             'items' => array_map(
                 static fn(array $item): array => [
                     'id' => $item['id'],
