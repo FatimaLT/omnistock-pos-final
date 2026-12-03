@@ -100,9 +100,9 @@ $run = static function (string $name, callable $check) use (&$checks, &$failures
         $check();
         $checks++;
         fwrite(STDOUT, "PASS $name\n");
-    } catch (Throwable) {
+    } catch (Throwable $error) {
         $failures[] = $name;
-        fwrite(STDERR, "FAIL $name\n");
+        fwrite(STDERR, "FAIL $name: {$error->getMessage()}\n");
     }
 };
 
@@ -299,7 +299,7 @@ $run('enforces session and sliding IP limits and trusted-proxy IP selection', st
         throw new RuntimeException('The session limit accepted a fourth attempt.');
     }
 
-    $ip = '198.51.100.77';
+    $ip = sprintf('10.%d.%d.%d', random_int(0, 255), random_int(0, 255), random_int(1, 254));
     $start = time() - 10;
     for ($index = 0; $index < 3; $index++) {
         $allowed = checkout_record_ip_attempt($pdo, $ip, $start + $index);
@@ -312,7 +312,8 @@ $run('enforces session and sliding IP limits and trusted-proxy IP selection', st
     $storedHash = $pdo->prepare(
         'SELECT ip_hash FROM checkout_rate_limit_attempts WHERE ip_hash = :ip_hash LIMIT 1'
     );
-    $storedHash->execute(['ip_hash' => hash_hmac('sha256', $ip, $GLOBALS['testHashKey'] ?? '')]);
+    $normalizedIp = (string) inet_ntop(inet_pton($ip));
+    $storedHash->execute(['ip_hash' => hash_hmac('sha256', $normalizedIp, $GLOBALS['testHashKey'] ?? '')]);
     if (
         $blocked['allowed'] ||
         $blocked['retry_after'] < 1 ||
